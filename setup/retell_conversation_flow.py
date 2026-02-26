@@ -342,7 +342,7 @@ Call save_feedback with their feedback text and phone number (from call metadata
     print(f"  Nodes: {len(flow.nodes)}")
 
     # Auto-generate UML diagram
-    from generate_flow_diagram import save_diagrams
+    from setup.generate_flow_diagram import save_diagrams
     save_diagrams(flow)
 
     return flow

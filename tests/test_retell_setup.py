@@ -23,9 +23,7 @@ def test_conversation_flow_creation(retell_client):
 
 def test_diagram_generation():
     """Verify diagram generator produces valid Mermaid from a mock flow."""
-    import sys
-    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "setup"))
-    from generate_flow_diagram import generate_mermaid
+    from setup.generate_flow_diagram import generate_mermaid
 
     mock_flow = {
         "conversation_flow_id": "cf_test",

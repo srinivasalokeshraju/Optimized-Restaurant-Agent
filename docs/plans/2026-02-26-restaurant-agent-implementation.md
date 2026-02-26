@@ -6,18 +6,195 @@
 
 **Architecture:** Retell-centric. Retell conversation flow with nodes/edges handles all voice UX. Five n8n webhook workflows handle CRUD + notifications. Google Sheets stores data. Designed for future POS swap.
 
-**Tech Stack:** Python 3.11+, Retell Python SDK, n8n REST API, Google Sheets API (via n8n), Twilio (via n8n), pytest for testing.
+**Tech Stack:** Python 3.12+ (managed by **uv**), Retell Python SDK, n8n REST API, Google Sheets API (via n8n), Twilio (via n8n), pytest for testing.
 
 **Design Doc:** `docs/plans/2026-02-26-restaurant-ai-agent-design.md`
+
+---
+
+## Architecture Diagram
+
+```mermaid
+graph TD
+    CALLER["Caller (Phone)"] -->|Voice Call| RETELL["Retell AI Agent"]
+
+    subgraph RETELL_FLOW["Retell Conversation Flow"]
+        GREETING["node_greeting<br/>(conversation)"]
+        RESERVATION["node_reservation<br/>(conversation)"]
+        ORDER["node_order<br/>(conversation)"]
+        INFO["node_info<br/>(conversation)"]
+        FEEDBACK["node_feedback<br/>(conversation)"]
+        ANYTHING["node_anything_else<br/>(conversation)"]
+
+        GREETING -->|"wants reservation"| RESERVATION
+        GREETING -->|"wants to order"| ORDER
+        GREETING -->|"asks about hours/location"| INFO
+        GREETING -->|"wants to give feedback"| FEEDBACK
+
+        RESERVATION -->|"reservation saved"| ANYTHING
+        ORDER -->|"order saved"| ANYTHING
+        INFO -->|"question answered"| ANYTHING
+        FEEDBACK -->|"feedback saved"| ANYTHING
+
+        ANYTHING -->|"more help needed"| GREETING
+        ANYTHING -->|"done → end_call"| END_CALL["End Call"]
+    end
+
+    RETELL -->|"Tool Calls (HTTP)"| N8N
+
+    subgraph N8N["n8n Backend (Self-Hosted)"]
+        WH1["GET /webhook/get-menu"]
+        WH2["POST /webhook/save-reservation"]
+        WH3["POST /webhook/save-order"]
+        WH4["POST /webhook/save-feedback"]
+        WH5["POST /webhook/send-confirmation"]
+    end
+
+    N8N --> SHEETS["Google Sheets<br/>(Menu, Reservations, Orders, Feedback)"]
+    N8N --> CALENDAR["Google Calendar<br/>(Reservation Events)"]
+    N8N --> TWILIO["Twilio SMS<br/>(Confirmations)"]
+```
+
+## Conversation Flow Detail
+
+```mermaid
+stateDiagram-v2
+    [*] --> Greeting
+
+    Greeting --> Reservation: "book a table / reservation"
+    Greeting --> Order: "order / menu / food"
+    Greeting --> Info: "hours / location / parking"
+    Greeting --> Feedback: "feedback / complaint"
+
+    state Reservation {
+        [*] --> CollectName
+        CollectName --> CollectPartySize
+        CollectPartySize --> CollectDate
+        CollectDate --> CollectTime
+        CollectTime --> CollectSpecialRequests
+        CollectSpecialRequests --> ConfirmDetails
+        ConfirmDetails --> SaveReservation: "confirmed"
+        ConfirmDetails --> CollectDate: "change needed"
+        SaveReservation --> SendConfirmation
+        SendConfirmation --> [*]
+    }
+
+    state Order {
+        [*] --> FetchMenu: "get_menu tool"
+        FetchMenu --> ReadMenu
+        ReadMenu --> CollectItems
+        CollectItems --> CollectItems: "add more items"
+        CollectItems --> ConfirmOrder: "done ordering"
+        ConfirmOrder --> CollectPickupName
+        CollectPickupName --> SaveOrder: "save_order tool"
+        SaveOrder --> [*]
+    }
+
+    state Info {
+        [*] --> AnswerQuestion: "from global prompt"
+        AnswerQuestion --> [*]
+    }
+
+    state Feedback {
+        [*] --> ListenFeedback
+        ListenFeedback --> SaveFeedback: "save_feedback tool"
+        SaveFeedback --> [*]
+    }
+
+    Reservation --> AnythingElse
+    Order --> AnythingElse
+    Info --> AnythingElse
+    Feedback --> AnythingElse
+
+    AnythingElse --> Greeting: "yes, more help"
+    AnythingElse --> [*]: "no, goodbye → end_call"
+```
+
+## Retell Conversation Flow Node Types Reference
+
+All 11 node types available in Retell's conversation flow editor:
+
+| Node Type | `type` value | Purpose | Used in Our Flow? |
+|---|---|---|---|
+| **Conversation** | `conversation` | Standard conversational node with prompt instructions and edges to other nodes | Yes - all 6 nodes |
+| **End** | `end` | Terminates the conversation flow | No - we use the `end_call` tool instead |
+| **Function** | `function` | Executes a function/tool call as a discrete step (not inline) | No - tools are called inline from conversation nodes |
+| **Transfer Call** | `transfer_call` | Transfers the call to another phone number | No - future: transfer to human staff |
+| **Press Digit** | `press_digit` | Sends DTMF tones (keypad presses) | No |
+| **Branch** | `branch` | Programmatic branching based on conditions (not LLM-driven) | No - we use LLM-driven edges |
+| **SMS** | `sms` | Sends an SMS message mid-conversation | No - we use n8n/Twilio for SMS |
+| **Extract Dynamic Variables** | `extract_dynamic_variables` | Extracts and stores variables from the conversation | No - the LLM extracts inline |
+| **Agent Swap** | `agent_swap` | Swaps to a different Retell agent mid-call | No - single agent |
+| **MCP** | `mcp` | Calls an MCP (Model Context Protocol) server | No - we use custom HTTP tools |
+| **Component** | `component` | Reusable sub-flow that can be embedded in multiple flows | No - could refactor later |
+
+### Node Structure (conversation type - what we use)
+
+```json
+{
+  "id": "node_greeting",
+  "type": "conversation",
+  "instruction": {
+    "type": "prompt",
+    "text": "Your prompt instructions here..."
+  },
+  "edges": [
+    {
+      "id": "edge_to_reservation",
+      "destination_node_id": "node_reservation",
+      "transition_condition": {
+        "type": "prompt",
+        "prompt": "Condition describing when to transition"
+      }
+    }
+  ]
+}
+```
+
+---
+
+## Dependency Graph
+
+```mermaid
+graph LR
+    T1["Task 1<br/>Scaffolding (uv)"] --> T2["Task 2<br/>Retell Flow"]
+    T1 --> T4["Task 4<br/>get-menu"]
+    T1 --> T5["Task 5<br/>save-reservation"]
+    T1 --> T6["Task 6<br/>save-order"]
+    T1 --> T7["Task 7<br/>save-feedback"]
+    T1 --> T8["Task 8<br/>send-confirmation"]
+    T2 --> T3["Task 3<br/>Retell Agent"]
+    T3 --> T9["Task 9<br/>E2E Tests"]
+    T4 --> T9
+    T5 --> T9
+    T6 --> T9
+    T7 --> T9
+    T8 --> T9
+    T9 --> T10["Task 10<br/>Deploy Script"]
+
+    style T1 fill:#e1f5fe
+    style T2 fill:#f3e5f5
+    style T3 fill:#f3e5f5
+    style T4 fill:#e8f5e9
+    style T5 fill:#e8f5e9
+    style T6 fill:#e8f5e9
+    style T7 fill:#e8f5e9
+    style T8 fill:#e8f5e9
+    style T9 fill:#fff3e0
+    style T10 fill:#fce4ec
+```
+
+**Parallel tracks after Task 1:**
+- Track A (purple): Tasks 2-3 (Retell setup)
+- Track B (green): Tasks 4-8 (n8n workflows) - all independent of each other
 
 ---
 
 ## Task 1: Project Scaffolding
 
 **Files:**
-- Create: `requirements.txt`
+- Create: `pyproject.toml`
 - Create: `setup/config.py`
-- Create: `.env` (from `.env.example`)
 - Create: `setup/__init__.py`
 - Create: `tests/__init__.py`
 - Create: `tests/conftest.py`
@@ -29,21 +206,25 @@
 mkdir -p setup tests n8n-workflows
 ```
 
-**Step 2: Create requirements.txt**
+**Step 2: Initialize project with uv**
 
-```txt
-retell-sdk>=4.0.0
-python-dotenv>=1.0.0
-requests>=2.31.0
-pytest>=8.0.0
-pytest-asyncio>=0.23.0
+Run: `uv init --name restaurant-agent --python 3.12`
+
+This creates `pyproject.toml` and `.python-version`.
+
+**Step 3: Add dependencies with uv**
+
+```bash
+uv add retell-sdk python-dotenv requests
+uv add --group dev pytest pytest-asyncio
 ```
 
-**Step 3: Install dependencies**
+**Step 4: Verify uv setup**
 
-Run: `python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt`
+Run: `uv run python --version`
+Expected: `Python 3.12.x`
 
-**Step 4: Create setup/config.py**
+**Step 5: Create setup/config.py**
 
 ```python
 import os
@@ -63,12 +244,13 @@ RESTAURANT_NAME = os.getenv("RESTAURANT_NAME", "The Golden Fork")
 RESTAURANT_PHONE = os.getenv("RESTAURANT_PHONE", "+15551234567")
 ```
 
-**Step 5: Update .env.example with all required variables**
+**Step 6: Update .env.example with all required variables**
 
 ```bash
 # Retell AI
 RETELL_API_KEY=your_retell_api_key_here
 RETELL_AGENT_ID=
+RETELL_CONVERSATION_FLOW_ID=
 
 # n8n
 N8N_KEY=your_n8n_api_key_here
@@ -86,7 +268,7 @@ RESTAURANT_NAME=The Golden Fork
 RESTAURANT_PHONE=+15551234567
 ```
 
-**Step 6: Create tests/conftest.py**
+**Step 7: Create tests/conftest.py**
 
 ```python
 import pytest
@@ -111,16 +293,21 @@ def retell_api_key():
     return os.getenv("RETELL_API_KEY")
 ```
 
-**Step 7: Create .env from .env.example (user fills in real values)**
+**Step 8: Create .env from .env.example**
 
 Run: `cp .env.example .env`
 Then: user edits `.env` with their actual credentials.
 
-**Step 8: Commit**
+**Step 9: Verify test runner works**
+
+Run: `uv run pytest --co`
+Expected: "no tests ran" (collection only, no errors)
+
+**Step 10: Commit**
 
 ```bash
-git add requirements.txt setup/ tests/ .env.example n8n-workflows/.gitkeep
-git commit -m "feat: project scaffolding with config, deps, and test fixtures"
+git add pyproject.toml .python-version uv.lock setup/ tests/ .env.example n8n-workflows/.gitkeep
+git commit -m "feat: project scaffolding with uv, config, and test fixtures"
 ```
 
 ---
@@ -149,7 +336,6 @@ def retell_client():
 def test_conversation_flow_creation(retell_client):
     """Verify conversation flow can be created with correct structure."""
     flows = retell_client.conversation_flow.list()
-    # After running setup, at least one flow should exist
     assert len(flows) >= 1
     flow = flows[0]
     assert flow.start_node_id is not None
@@ -158,7 +344,7 @@ def test_conversation_flow_creation(retell_client):
 
 **Step 2: Run test to verify it fails**
 
-Run: `pytest tests/test_retell_setup.py -v`
+Run: `uv run pytest tests/test_retell_setup.py -v`
 Expected: FAIL (no conversation flow exists yet)
 
 **Step 3: Create the conversation flow setup script**
@@ -521,12 +707,12 @@ if __name__ == "__main__":
 
 **Step 4: Run the setup script**
 
-Run: `python setup/retell_conversation_flow.py`
+Run: `uv run python setup/retell_conversation_flow.py`
 Expected: Prints conversation flow ID. Copy to `.env`.
 
 **Step 5: Run test to verify it passes**
 
-Run: `pytest tests/test_retell_setup.py -v`
+Run: `uv run pytest tests/test_retell_setup.py -v`
 Expected: PASS
 
 **Step 6: Commit**
@@ -560,7 +746,7 @@ def test_agent_exists_with_conversation_flow(retell_client):
 
 **Step 2: Run test to verify it fails**
 
-Run: `pytest tests/test_retell_setup.py::test_agent_exists_with_conversation_flow -v`
+Run: `uv run pytest tests/test_retell_setup.py::test_agent_exists_with_conversation_flow -v`
 Expected: FAIL (no agent configured yet)
 
 **Step 3: Create the agent setup script**
@@ -628,12 +814,12 @@ if __name__ == "__main__":
 
 **Step 4: Run the agent setup**
 
-Run: `python setup/retell_agent.py`
+Run: `uv run python setup/retell_agent.py`
 Expected: Prints agent ID. Copy to `.env`.
 
 **Step 5: Run test to verify it passes**
 
-Run: `pytest tests/test_retell_setup.py -v`
+Run: `uv run pytest tests/test_retell_setup.py -v`
 Expected: PASS
 
 **Step 6: Commit**
@@ -651,6 +837,16 @@ git commit -m "feat: Retell agent setup linked to conversation flow"
 - Create: `n8n-workflows/get-menu.json`
 - Create: `setup/n8n_deploy.py` (reusable n8n API helper)
 - Create: `tests/test_webhooks.py`
+
+**n8n Workflow Diagram:**
+
+```mermaid
+graph LR
+    A["Webhook<br/>GET /get-menu"] --> B["Google Sheets<br/>Read 'Menu' tab"]
+    B --> C["Filter<br/>Available = Y"]
+    C --> D["Code<br/>Group by Category"]
+    D --> E["Respond to Webhook<br/>{categories: [...]}"]
+```
 
 **Step 1: Write the webhook test**
 
@@ -680,7 +876,7 @@ class TestGetMenu:
 
 **Step 2: Run test to verify it fails**
 
-Run: `pytest tests/test_webhooks.py::TestGetMenu -v`
+Run: `uv run pytest tests/test_webhooks.py::TestGetMenu -v`
 Expected: FAIL (webhook doesn't exist yet)
 
 **Step 3: Create the n8n API helper**
@@ -744,109 +940,26 @@ def deploy_workflow_file(filepath: str) -> dict:
 if __name__ == "__main__":
     import sys
     if len(sys.argv) < 2:
-        print("Usage: python setup/n8n_deploy.py <workflow.json>")
+        print("Usage: uv run python setup/n8n_deploy.py <workflow.json>")
         sys.exit(1)
     deploy_workflow_file(sys.argv[1])
 ```
 
 **Step 4: Create the get-menu workflow JSON**
 
-```json
-// n8n-workflows/get-menu.json
-{
-  "name": "Restaurant - Get Menu",
-  "nodes": [
-    {
-      "parameters": {
-        "httpMethod": "GET",
-        "path": "get-menu",
-        "authentication": "headerAuth",
-        "responseMode": "responseNode",
-        "options": {}
-      },
-      "name": "Webhook",
-      "type": "n8n-nodes-base.webhook",
-      "typeVersion": 2,
-      "position": [250, 300]
-    },
-    {
-      "parameters": {
-        "operation": "read",
-        "documentId": { "__rl": true, "mode": "url", "value": "={{ $env.GOOGLE_SHEET_ID }}" },
-        "sheetName": { "__rl": true, "mode": "name", "value": "Menu" },
-        "options": {}
-      },
-      "name": "Read Menu Sheet",
-      "type": "n8n-nodes-base.googleSheets",
-      "typeVersion": 4.5,
-      "position": [470, 300],
-      "credentials": { "googleSheetsOAuth2Api": { "id": "{{ $env.GOOGLE_SHEETS_CREDENTIAL_ID }}", "name": "Google Sheets" } }
-    },
-    {
-      "parameters": {
-        "conditions": {
-          "options": { "leftValue": "" },
-          "combinator": "and",
-          "conditions": [
-            {
-              "leftValue": "={{ $json.Available }}",
-              "rightValue": "Y",
-              "operator": { "type": "string", "operation": "equals" }
-            }
-          ]
-        }
-      },
-      "name": "Filter Available",
-      "type": "n8n-nodes-base.filter",
-      "typeVersion": 2,
-      "position": [690, 300]
-    },
-    {
-      "parameters": {
-        "jsCode": "// Group menu items by category\nconst items = $input.all().map(i => i.json);\nconst grouped = {};\nfor (const item of items) {\n  const cat = item.Category || 'Other';\n  if (!grouped[cat]) grouped[cat] = [];\n  grouped[cat].push({\n    name: item['Item Name'],\n    description: item.Description || '',\n    price: parseFloat(item.Price) || 0,\n  });\n}\nconst categories = Object.entries(grouped).map(([name, items]) => ({ name, items }));\nreturn [{ json: { categories } }];"
-      },
-      "name": "Group by Category",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [910, 300]
-    },
-    {
-      "parameters": {
-        "respondWith": "json",
-        "responseBody": "={{ JSON.stringify($json) }}",
-        "options": { "responseCode": 200 }
-      },
-      "name": "Respond",
-      "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.1,
-      "position": [1130, 300]
-    }
-  ],
-  "connections": {
-    "Webhook": { "main": [[{ "node": "Read Menu Sheet", "type": "main", "index": 0 }]] },
-    "Read Menu Sheet": { "main": [[{ "node": "Filter Available", "type": "main", "index": 0 }]] },
-    "Filter Available": { "main": [[{ "node": "Group by Category", "type": "main", "index": 0 }]] },
-    "Group by Category": { "main": [[{ "node": "Respond", "type": "main", "index": 0 }]] }
-  },
-  "settings": { "executionOrder": "v1" },
-  "tags": [{ "name": "restaurant-agent" }]
-}
-```
-
-**Note:** The Google Sheets node requires credentials configured in n8n. The user must:
-1. Set up Google Sheets OAuth credentials in n8n
-2. Create the Google Spreadsheet with a "Menu" tab
-3. Populate sample menu data
-4. Set the `GOOGLE_SHEET_ID` environment variable in n8n
+Create `n8n-workflows/get-menu.json` with nodes:
+- Webhook GET `/get-menu` (header auth)
+- Google Sheets read "Menu" tab
+- Filter node: Available = "Y"
+- Code node: group items by Category into `{categories: [{name, items: [{name, price, description}]}]}`
+- Respond to Webhook: return the JSON
 
 **Step 5: Deploy the workflow**
 
-Run: `python setup/n8n_deploy.py n8n-workflows/get-menu.json`
+Run: `uv run python setup/n8n_deploy.py n8n-workflows/get-menu.json`
 Expected: "Deployed and activated: Restaurant - Get Menu (ID: xxx)"
 
-**Step 6: Add sample data to Google Sheets Menu tab**
-
-Manually add rows to the Menu tab:
+**Step 6: Populate Google Sheets Menu tab with sample data**
 
 | Category | Item Name | Description | Price | Available |
 |---|---|---|---|---|
@@ -862,7 +975,7 @@ Manually add rows to the Menu tab:
 
 **Step 7: Run test to verify it passes**
 
-Run: `pytest tests/test_webhooks.py::TestGetMenu -v`
+Run: `uv run pytest tests/test_webhooks.py::TestGetMenu -v`
 Expected: PASS
 
 **Step 8: Commit**
@@ -879,6 +992,19 @@ git commit -m "feat: n8n get-menu webhook workflow with Google Sheets"
 **Files:**
 - Create: `n8n-workflows/save-reservation.json`
 - Modify: `tests/test_webhooks.py`
+
+**n8n Workflow Diagram:**
+
+```mermaid
+graph LR
+    A["Webhook<br/>POST /save-reservation"] --> B["Google Sheets<br/>Read 'Reservations'<br/>filter by date/time"]
+    B --> C{"Conflict<br/>found?"}
+    C -->|Yes| D["Respond<br/>{success: false}"]
+    C -->|No| E["Code<br/>Generate R-XXXXX"]
+    E --> F["Google Sheets<br/>Append row"]
+    F --> G["Google Calendar<br/>Create event"]
+    G --> H["Respond<br/>{success: true,<br/>reservation_id}"]
+```
 
 **Step 1: Write the test**
 
@@ -906,32 +1032,20 @@ class TestSaveReservation:
 
 **Step 2: Run test to verify it fails**
 
-Run: `pytest tests/test_webhooks.py::TestSaveReservation -v`
+Run: `uv run pytest tests/test_webhooks.py::TestSaveReservation -v`
 Expected: FAIL
 
-**Step 3: Create the save-reservation workflow JSON**
+**Step 3: Create `n8n-workflows/save-reservation.json`**
 
-The workflow JSON should include:
-- Webhook POST trigger at `/save-reservation`
-- Google Sheets read to check for conflicts (same date + overlapping time window)
-- IF node: conflict found → respond with `{success: false}`
-- Generate reservation ID: `R-` + 5-digit padded counter
-- Google Sheets append row to Reservations tab
-- Google Calendar create event
-- Respond with `{success: true, reservation_id: "R-XXXXX"}`
+Nodes: Webhook POST, Sheets read (conflict check), IF node, Code (generate ID), Sheets append, Calendar create event, Respond to Webhook.
 
-Create `n8n-workflows/save-reservation.json` following the same pattern as get-menu but with POST webhook, conflict check logic, Sheets append, and Calendar event creation.
+**Step 4: Deploy and test**
 
-**Step 4: Deploy the workflow**
-
-Run: `python setup/n8n_deploy.py n8n-workflows/save-reservation.json`
-
-**Step 5: Run test to verify it passes**
-
-Run: `pytest tests/test_webhooks.py::TestSaveReservation -v`
+Run: `uv run python setup/n8n_deploy.py n8n-workflows/save-reservation.json`
+Run: `uv run pytest tests/test_webhooks.py::TestSaveReservation -v`
 Expected: PASS
 
-**Step 6: Commit**
+**Step 5: Commit**
 
 ```bash
 git add n8n-workflows/save-reservation.json tests/test_webhooks.py
@@ -945,6 +1059,15 @@ git commit -m "feat: n8n save-reservation webhook with conflict detection and Ca
 **Files:**
 - Create: `n8n-workflows/save-order.json`
 - Modify: `tests/test_webhooks.py`
+
+**n8n Workflow Diagram:**
+
+```mermaid
+graph LR
+    A["Webhook<br/>POST /save-order"] --> B["Code<br/>Generate ORD-XXXXX<br/>+ calculate total"]
+    B --> C["Google Sheets<br/>Append to 'Orders'"]
+    C --> D["Respond<br/>{success: true,<br/>order_id, total,<br/>estimated_pickup}"]
+```
 
 **Step 1: Write the test**
 
@@ -973,28 +1096,12 @@ class TestSaveOrder:
         assert "estimated_pickup" in data
 ```
 
-**Step 2: Run test to verify it fails**
+**Step 2: Run test, create workflow, deploy, test, commit**
 
-Run: `pytest tests/test_webhooks.py::TestSaveOrder -v`
-Expected: FAIL
-
-**Step 3: Create the save-order workflow JSON**
-
-The workflow:
-- Webhook POST trigger at `/save-order`
-- Code node to generate order ID (`ORD-` + 5-digit padded counter)
-- Google Sheets append row to Orders tab (items serialized as JSON string)
-- Respond with `{success: true, order_id, total, estimated_pickup: "25 min"}`
-
-Create `n8n-workflows/save-order.json`.
-
-**Step 4: Deploy and test**
-
-Run: `python setup/n8n_deploy.py n8n-workflows/save-order.json`
-Run: `pytest tests/test_webhooks.py::TestSaveOrder -v`
-Expected: PASS
-
-**Step 5: Commit**
+Run: `uv run pytest tests/test_webhooks.py::TestSaveOrder -v` (FAIL)
+Create `n8n-workflows/save-order.json`
+Run: `uv run python setup/n8n_deploy.py n8n-workflows/save-order.json`
+Run: `uv run pytest tests/test_webhooks.py::TestSaveOrder -v` (PASS)
 
 ```bash
 git add n8n-workflows/save-order.json tests/test_webhooks.py
@@ -1008,6 +1115,15 @@ git commit -m "feat: n8n save-order webhook with order ID generation"
 **Files:**
 - Create: `n8n-workflows/save-feedback.json`
 - Modify: `tests/test_webhooks.py`
+
+**n8n Workflow Diagram:**
+
+```mermaid
+graph LR
+    A["Webhook<br/>POST /save-feedback"] --> B["Code<br/>Generate FB-XXXXX"]
+    B --> C["Google Sheets<br/>Append to 'Feedback'"]
+    C --> D["Respond<br/>{success: true}"]
+```
 
 **Step 1: Write the test**
 
@@ -1027,28 +1143,12 @@ class TestSaveFeedback:
         assert data["success"] is True
 ```
 
-**Step 2: Run test to verify it fails**
+**Step 2: Run test, create workflow, deploy, test, commit**
 
-Run: `pytest tests/test_webhooks.py::TestSaveFeedback -v`
-Expected: FAIL
-
-**Step 3: Create the save-feedback workflow JSON**
-
-The workflow:
-- Webhook POST trigger at `/save-feedback`
-- Code node to generate feedback ID (`FB-` + 5-digit padded counter)
-- Google Sheets append row to Feedback tab
-- Respond with `{success: true}`
-
-Create `n8n-workflows/save-feedback.json`.
-
-**Step 4: Deploy and test**
-
-Run: `python setup/n8n_deploy.py n8n-workflows/save-feedback.json`
-Run: `pytest tests/test_webhooks.py::TestSaveFeedback -v`
-Expected: PASS
-
-**Step 5: Commit**
+Run: `uv run pytest tests/test_webhooks.py::TestSaveFeedback -v` (FAIL)
+Create `n8n-workflows/save-feedback.json`
+Run: `uv run python setup/n8n_deploy.py n8n-workflows/save-feedback.json`
+Run: `uv run pytest tests/test_webhooks.py::TestSaveFeedback -v` (PASS)
 
 ```bash
 git add n8n-workflows/save-feedback.json tests/test_webhooks.py
@@ -1062,6 +1162,17 @@ git commit -m "feat: n8n save-feedback webhook"
 **Files:**
 - Create: `n8n-workflows/send-confirmation.json`
 - Modify: `tests/test_webhooks.py`
+
+**n8n Workflow Diagram:**
+
+```mermaid
+graph LR
+    A["Webhook<br/>POST /send-confirmation"] --> B{"Type?"}
+    B -->|reservation| C["Twilio SMS<br/>'Your reservation<br/>is confirmed...'"]
+    B -->|order| D["Twilio SMS<br/>'Your order #ORD-XXX<br/>is confirmed...'"]
+    C --> E["Respond<br/>{success: true}"]
+    D --> E
+```
 
 **Step 1: Write the test**
 
@@ -1083,30 +1194,14 @@ class TestSendConfirmation:
         assert data["success"] is True
 ```
 
-**Step 2: Run test to verify it fails**
+**Step 2: Run test, create workflow, deploy, test, commit**
 
-Run: `pytest tests/test_webhooks.py::TestSendConfirmation -v`
-Expected: FAIL
+**Note:** Twilio requires credentials in n8n (Account SID, Auth Token, From Number). Configure in n8n Settings > Credentials first.
 
-**Step 3: Create the send-confirmation workflow JSON**
-
-The workflow:
-- Webhook POST trigger at `/send-confirmation`
-- IF node: check type (reservation vs order)
-- Twilio node: send SMS with appropriate message template
-- Respond with `{success: true}`
-
-**Note:** Twilio requires credentials in n8n (Account SID, Auth Token, From Number). User must configure Twilio credentials in n8n first.
-
-Create `n8n-workflows/send-confirmation.json`.
-
-**Step 4: Deploy and test**
-
-Run: `python setup/n8n_deploy.py n8n-workflows/send-confirmation.json`
-Run: `pytest tests/test_webhooks.py::TestSendConfirmation -v`
-Expected: PASS
-
-**Step 5: Commit**
+Run: `uv run pytest tests/test_webhooks.py::TestSendConfirmation -v` (FAIL)
+Create `n8n-workflows/send-confirmation.json`
+Run: `uv run python setup/n8n_deploy.py n8n-workflows/send-confirmation.json`
+Run: `uv run pytest tests/test_webhooks.py::TestSendConfirmation -v` (PASS)
 
 ```bash
 git add n8n-workflows/send-confirmation.json tests/test_webhooks.py
@@ -1125,10 +1220,10 @@ git commit -m "feat: n8n send-confirmation webhook with Twilio SMS"
 ```python
 # tests/test_e2e.py
 """
-End-to-end test: creates a Retell web call to verify
-the full flow works (agent greets, tools are callable).
+End-to-end tests: verify Retell agent + all n8n webhooks work together.
 """
 import pytest
+import requests
 import os
 from retell import Retell
 
@@ -1155,17 +1250,10 @@ def test_web_call_can_be_created(retell_client):
 
 
 def test_all_webhooks_respond(webhook_base_url, webhook_headers):
-    """Smoke test: all 5 webhook endpoints respond."""
-    import requests
-
+    """Smoke test: all 5 webhook endpoints respond (not 404/502)."""
     endpoints = {
         "GET": ["/get-menu"],
-        "POST": [
-            "/save-reservation",
-            "/save-order",
-            "/save-feedback",
-            "/send-confirmation",
-        ],
+        "POST": ["/save-reservation", "/save-order", "/save-feedback", "/send-confirmation"],
     }
 
     for method, paths in endpoints.items():
@@ -1175,14 +1263,13 @@ def test_all_webhooks_respond(webhook_base_url, webhook_headers):
                 resp = requests.get(url, headers=webhook_headers, timeout=10)
             else:
                 resp = requests.post(url, json={}, headers=webhook_headers, timeout=10)
-            # We just check the endpoint responds (not 404/502)
             assert resp.status_code in [200, 400, 422], f"{method} {path} returned {resp.status_code}"
 ```
 
 **Step 2: Run e2e tests**
 
-Run: `pytest tests/test_e2e.py -v`
-Expected: PASS (all endpoints respond, web call can be created)
+Run: `uv run pytest tests/test_e2e.py -v`
+Expected: PASS
 
 **Step 3: Commit**
 
@@ -1193,11 +1280,11 @@ git commit -m "feat: end-to-end integration tests for all webhooks and Retell ag
 
 ---
 
-## Task 10: Documentation and Final Cleanup
+## Task 10: Deployment Script and Final Cleanup
 
 **Files:**
-- Create: `setup/deploy_all.py` (one-command full deployment)
-- Modify: `.env.example` (final version with all variables)
+- Create: `setup/deploy_all.py`
+- Modify: `.env.example` (final version)
 
 **Step 1: Create deploy_all.py**
 
@@ -1239,23 +1326,24 @@ if __name__ == "__main__":
 
 **Step 2: Run full test suite**
 
-Run: `pytest tests/ -v`
+Run: `uv run pytest tests/ -v`
 Expected: All tests PASS
 
 **Step 3: Commit**
 
 ```bash
 git add setup/deploy_all.py .env.example
-git commit -m "feat: one-command deployment script and final .env.example"
+git commit -m "feat: one-command deployment script and final config"
 ```
 
 ---
 
-## Prerequisites Checklist (for the implementing engineer)
+## Prerequisites Checklist
 
 Before starting Task 1, ensure you have:
 
-- [ ] Python 3.11+ installed
+- [ ] **uv** installed (`curl -LsSf https://astral.sh/uv/install.sh | sh`)
+- [ ] Python 3.12+ (uv will manage this)
 - [ ] Retell AI account with API key (dashboard.retellai.com)
 - [ ] n8n self-hosted instance running with API access enabled
 - [ ] n8n API key (Settings > API > Create API Key)
@@ -1265,17 +1353,3 @@ Before starting Task 1, ensure you have:
 - [ ] Twilio account with phone number (for SMS confirmations)
 - [ ] Twilio credentials configured in n8n
 - [ ] `.env` file populated with all required values
-
-## Dependency Graph
-
-```
-Task 1 (scaffolding)
-  ├── Task 2 (Retell conversation flow) → Task 3 (Retell agent)
-  └── Task 4 (get-menu) ─┐
-      Task 5 (save-reservation) ─┤
-      Task 6 (save-order) ─┤
-      Task 7 (save-feedback) ─┤
-      Task 8 (send-confirmation) ─┘── Task 9 (e2e tests) → Task 10 (cleanup)
-```
-
-Tasks 2-3 (Retell) and Tasks 4-8 (n8n) can be done in parallel after Task 1.

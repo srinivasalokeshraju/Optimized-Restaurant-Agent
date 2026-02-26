@@ -23,7 +23,14 @@ def test_conversation_flow_creation(retell_client):
 
 def test_diagram_generation():
     """Verify diagram generator produces valid Mermaid from a mock flow."""
-    from setup.generate_flow_diagram import generate_mermaid
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "diagram_generator",
+        os.path.join(os.path.dirname(__file__), "..", "optimized-agent", "retell", "diagram_generator.py"),
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    generate_mermaid = mod.generate_mermaid
 
     mock_flow = {
         "conversation_flow_id": "cf_test",
@@ -67,7 +74,7 @@ def test_diagram_files_exist_after_setup():
     md_path = os.path.join(diagrams_dir, "conversation-flow.md")
 
     if not os.path.exists(mmd_path):
-        pytest.skip("Diagrams not generated yet (run setup/retell_conversation_flow.py first)")
+        pytest.skip("Diagrams not generated yet (run optimized-agent/retell/conversation_flow.py first)")
 
     assert os.path.exists(mmd_path)
     assert os.path.exists(md_path)

@@ -9,6 +9,8 @@ load_dotenv()
 N8N_BASE_URL = os.getenv("N8N_BASE_URL", "").rstrip("/")
 N8N_API_KEY = os.getenv("N8N_KEY", "")
 
+WORKFLOW_DIR = os.path.join(os.path.dirname(__file__), "workflows")
+
 
 def _headers():
     return {
@@ -31,10 +33,9 @@ def create_workflow(workflow_json: dict) -> dict:
 
 def activate_workflow(workflow_id: str) -> dict:
     """Activate a workflow so its webhooks become live."""
-    resp = requests.patch(
-        f"{N8N_BASE_URL}/api/v1/workflows/{workflow_id}",
+    resp = requests.post(
+        f"{N8N_BASE_URL}/api/v1/workflows/{workflow_id}/activate",
         headers=_headers(),
-        json={"active": True},
         timeout=30,
     )
     resp.raise_for_status()
@@ -52,9 +53,18 @@ def deploy_workflow_file(filepath: str) -> dict:
     return result
 
 
+def deploy_all():
+    """Deploy all workflow JSON files from the workflows/ directory."""
+    for filename in sorted(os.listdir(WORKFLOW_DIR)):
+        if filename.endswith(".json"):
+            filepath = os.path.join(WORKFLOW_DIR, filename)
+            deploy_workflow_file(filepath)
+
+
 if __name__ == "__main__":
     import sys
     if len(sys.argv) < 2:
-        print("Usage: uv run python setup/n8n_deploy.py <workflow.json>")
+        print("Usage: uv run python -m optimized_agent.n8n.deployer <workflow.json>")
+        print("       Or call deploy_all() to deploy all workflows.")
         sys.exit(1)
     deploy_workflow_file(sys.argv[1])

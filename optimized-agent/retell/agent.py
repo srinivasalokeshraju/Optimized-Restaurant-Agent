@@ -1,6 +1,6 @@
 """
 Creates the Retell AI agent linked to the conversation flow.
-Run after retell_conversation_flow.py.
+Run after conversation_flow.py.
 """
 import os
 from retell import Retell
@@ -17,7 +17,7 @@ WEBHOOK_BASE = os.getenv("WEBHOOK_BASE_URL", "")
 def create_agent():
     if not CONVERSATION_FLOW_ID:
         print("ERROR: Set RETELL_CONVERSATION_FLOW_ID in .env first.")
-        print("Run setup/retell_conversation_flow.py to get it.")
+        print("Run optimized-agent/retell/conversation_flow.py to get it.")
         return None
 
     agent = client.agent.create(

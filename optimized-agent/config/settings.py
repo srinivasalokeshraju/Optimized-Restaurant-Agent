@@ -1,3 +1,7 @@
+"""
+Central configuration — loads all env vars from .env.
+Part of the optimized_agent package.
+"""
 import os
 from dotenv import load_dotenv
 

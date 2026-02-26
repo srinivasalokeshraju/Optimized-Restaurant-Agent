@@ -79,10 +79,16 @@ In your n8n instance, set up:
 
 Set the `TWILIO_PHONE_NUMBER` environment variable in n8n.
 
-### 5. Deploy everything
+### 5. Health check
 
 ```bash
-uv run python setup/deploy_all.py
+uv run python optimized-agent/health_check.py
+```
+
+### 6. Deploy everything
+
+```bash
+uv run python optimized-agent/deploy.py
 ```
 
 This will:
@@ -98,7 +104,7 @@ RETELL_CONVERSATION_FLOW_ID=<from output>
 RETELL_AGENT_ID=<from output>
 ```
 
-### 6. Connect a phone number
+### 7. Connect a phone number
 
 In the [Retell Dashboard](https://www.retellai.com/):
 1. Go to Phone Numbers
@@ -112,22 +118,22 @@ If you prefer to deploy components individually:
 
 ```bash
 # 1. Create conversation flow in Retell
-uv run python setup/retell_conversation_flow.py
+uv run python optimized-agent/retell/conversation_flow.py
 # Note the RETELL_CONVERSATION_FLOW_ID, add to .env
 
 # 2. Create agent in Retell (requires flow ID in .env)
-uv run python setup/retell_agent.py
+uv run python optimized-agent/retell/agent.py
 # Note the RETELL_AGENT_ID, add to .env
 
-# 3. Deploy n8n workflows one at a time
-uv run python setup/n8n_deploy.py n8n-workflows/get-menu.json
-uv run python setup/n8n_deploy.py n8n-workflows/save-reservation.json
-uv run python setup/n8n_deploy.py n8n-workflows/save-order.json
-uv run python setup/n8n_deploy.py n8n-workflows/save-feedback.json
-uv run python setup/n8n_deploy.py n8n-workflows/send-confirmation.json
+# 3. Deploy n8n workflows
+uv run python optimized-agent/n8n/deployer.py optimized-agent/n8n/workflows/get-menu.json
+uv run python optimized-agent/n8n/deployer.py optimized-agent/n8n/workflows/save-reservation.json
+uv run python optimized-agent/n8n/deployer.py optimized-agent/n8n/workflows/save-order.json
+uv run python optimized-agent/n8n/deployer.py optimized-agent/n8n/workflows/save-feedback.json
+uv run python optimized-agent/n8n/deployer.py optimized-agent/n8n/workflows/send-confirmation.json
 
 # 4. Regenerate flow diagram anytime
-uv run python setup/generate_flow_diagram.py
+uv run python optimized-agent/retell/diagram_generator.py
 ```
 
 ## Running Tests
@@ -138,6 +144,7 @@ uv run pytest -v
 
 # Run only offline tests (no API keys needed)
 uv run pytest tests/test_e2e.py::TestWorkflowJSON -v
+uv run pytest tests/test_e2e.py::TestOptimizedAgentStructure -v
 uv run pytest tests/test_retell_setup.py::test_diagram_generation -v
 
 # Run webhook integration tests (requires running n8n)
@@ -150,27 +157,28 @@ uv run pytest tests/test_e2e.py -v
 ## Project Structure
 
 ```
-├── setup/                          # Setup and deployment scripts
-│   ├── config.py                   # Environment variable loader
-│   ├── retell_conversation_flow.py # Creates Retell conversation flow
-│   ├── retell_agent.py             # Creates Retell agent
-│   ├── generate_flow_diagram.py    # Auto-generates Mermaid UML from flow
-│   ├── n8n_deploy.py               # n8n workflow deployment helper
-│   └── deploy_all.py               # One-command full deployment
-├── n8n-workflows/                  # n8n workflow JSON exports
-│   ├── get-menu.json               # GET /webhook/get-menu
-│   ├── save-reservation.json       # POST /webhook/save-reservation
-│   ├── save-order.json             # POST /webhook/save-order
-│   ├── save-feedback.json          # POST /webhook/save-feedback
-│   └── send-confirmation.json      # POST /webhook/send-confirmation
+├── optimized-agent/                # Main package
+│   ├── config/settings.py          # Environment variable loader
+│   ├── retell/
+│   │   ├── conversation_flow.py    # Creates Retell conversation flow
+│   │   ├── agent.py                # Creates Retell agent
+│   │   └── diagram_generator.py    # Auto-generates Mermaid UML from flow
+│   ├── n8n/
+│   │   ├── deployer.py             # n8n workflow deployment helper
+│   │   └── workflows/              # n8n workflow JSON files
+│   │       ├── get-menu.json       # GET /webhook/get-menu
+│   │       ├── save-reservation.json
+│   │       ├── save-order.json
+│   │       ├── save-feedback.json
+│   │       └── send-confirmation.json
+│   ├── deploy.py                   # One-command full deployment
+│   └── health_check.py             # Service connectivity validator
 ├── tests/                          # Test suite
 │   ├── conftest.py                 # Shared fixtures
 │   ├── test_retell_setup.py        # Retell setup tests
 │   ├── test_webhooks.py            # n8n webhook integration tests
 │   └── test_e2e.py                 # End-to-end + workflow JSON validation
 ├── diagrams/                       # Auto-generated flow diagrams
-│   ├── conversation-flow.mmd       # Raw Mermaid source
-│   └── conversation-flow.md        # GitHub-renderable Markdown
 ├── docs/plans/                     # Design and implementation docs
 ├── .env.example                    # Environment template
 └── pyproject.toml                  # uv project config

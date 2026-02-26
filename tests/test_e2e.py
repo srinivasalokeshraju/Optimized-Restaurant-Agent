@@ -180,9 +180,9 @@ class TestWebhookSmoke:
 # ---------------------------------------------------------------------------
 
 class TestWorkflowJSON:
-    """Validate n8n workflow JSON files are well-formed (no API needed)."""
+    """Validate workflow JSONs in optimized-agent/n8n/workflows/."""
 
-    WORKFLOW_DIR = os.path.join(os.path.dirname(__file__), "..", "n8n-workflows")
+    WORKFLOW_DIR = os.path.join(os.path.dirname(__file__), "..", "optimized-agent", "n8n", "workflows")
     EXPECTED_WORKFLOWS = [
         "get-menu.json",
         "save-reservation.json",
@@ -229,3 +229,48 @@ class TestWorkflowJSON:
             data = json.load(f)
         webhook = next(n for n in data["nodes"] if n["type"] == "n8n-nodes-base.webhook")
         assert webhook["parameters"]["authentication"] == "headerAuth"
+
+
+# ---------------------------------------------------------------------------
+# Optimized-agent package structure validation (offline)
+# ---------------------------------------------------------------------------
+
+class TestOptimizedAgentStructure:
+    """Validate the optimized-agent/ package structure is complete."""
+
+    BASE_DIR = os.path.join(os.path.dirname(__file__), "..", "optimized-agent")
+
+    def test_top_level_init_exists(self):
+        assert os.path.isfile(os.path.join(self.BASE_DIR, "__init__.py"))
+
+    def test_config_package_exists(self):
+        assert os.path.isfile(os.path.join(self.BASE_DIR, "config", "__init__.py"))
+        assert os.path.isfile(os.path.join(self.BASE_DIR, "config", "settings.py"))
+
+    def test_retell_package_exists(self):
+        assert os.path.isfile(os.path.join(self.BASE_DIR, "retell", "__init__.py"))
+        assert os.path.isfile(os.path.join(self.BASE_DIR, "retell", "conversation_flow.py"))
+        assert os.path.isfile(os.path.join(self.BASE_DIR, "retell", "agent.py"))
+        assert os.path.isfile(os.path.join(self.BASE_DIR, "retell", "diagram_generator.py"))
+
+    def test_n8n_package_exists(self):
+        assert os.path.isfile(os.path.join(self.BASE_DIR, "n8n", "__init__.py"))
+        assert os.path.isfile(os.path.join(self.BASE_DIR, "n8n", "deployer.py"))
+
+    def test_deploy_script_exists(self):
+        assert os.path.isfile(os.path.join(self.BASE_DIR, "deploy.py"))
+
+    def test_health_check_exists(self):
+        assert os.path.isfile(os.path.join(self.BASE_DIR, "health_check.py"))
+
+    def test_deploy_script_syntax(self):
+        """deploy.py must be valid Python."""
+        import ast
+        with open(os.path.join(self.BASE_DIR, "deploy.py")) as f:
+            ast.parse(f.read())
+
+    def test_health_check_syntax(self):
+        """health_check.py must be valid Python."""
+        import ast
+        with open(os.path.join(self.BASE_DIR, "health_check.py")) as f:
+            ast.parse(f.read())

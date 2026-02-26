@@ -2,7 +2,7 @@
 One-command deployment script for the restaurant AI agent.
 
 Usage:
-    uv run python setup/deploy_all.py
+    uv run python optimized-agent/deploy.py
 
 Steps:
     1. Create Retell conversation flow (+ auto-generate diagrams)
@@ -16,6 +16,15 @@ import glob
 from dotenv import load_dotenv
 
 load_dotenv()
+
+# Add the optimized-agent directory to path so we can import subpackages
+_pkg_dir = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, _pkg_dir)
+
+from retell.conversation_flow import create_conversation_flow
+from retell.agent import create_agent
+from n8n.deployer import deploy_workflow_file
+from config.settings import *
 
 
 def _check_env(var: str, label: str) -> str:
@@ -36,7 +45,6 @@ def deploy_retell():
     print("Step 1: Creating Retell conversation flow...")
     print("=" * 50)
 
-    from setup.retell_conversation_flow import create_conversation_flow
     flow = create_conversation_flow()
     flow_id = flow.conversation_flow_id
 
@@ -46,11 +54,7 @@ def deploy_retell():
     # Temporarily set the flow ID for agent creation
     os.environ["RETELL_CONVERSATION_FLOW_ID"] = flow_id
 
-    from setup.retell_agent import create_agent, CONVERSATION_FLOW_ID
-    # Reload the module-level variable
-    import setup.retell_agent as agent_module
-    agent_module.CONVERSATION_FLOW_ID = flow_id
-    agent = agent_module.create_agent()
+    agent = create_agent()
 
     return flow_id, agent.agent_id if agent else None
 
@@ -64,13 +68,11 @@ def deploy_n8n():
     print("Step 3: Deploying n8n workflows...")
     print("=" * 50)
 
-    from setup.n8n_deploy import deploy_workflow_file
-
-    workflow_dir = os.path.join(os.path.dirname(__file__), "..", "n8n-workflows")
+    workflow_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "n8n", "workflows")
     workflow_files = sorted(glob.glob(os.path.join(workflow_dir, "*.json")))
 
     if not workflow_files:
-        print("WARNING: No workflow files found in n8n-workflows/")
+        print("WARNING: No workflow files found in n8n/workflows/")
         return []
 
     deployed = []
@@ -130,7 +132,6 @@ def main():
     if retell_agent_id:
         print(f"  RETELL_AGENT_ID={retell_agent_id}")
 
-    print("\nDiagram generated at: diagrams/conversation-flow.md")
     print("\nDone!")
 
 

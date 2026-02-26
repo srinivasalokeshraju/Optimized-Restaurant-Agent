@@ -1,0 +1,74 @@
+{
+  "name": "Restaurant - Get Menu",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "get-menu",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [250, 300],
+      "webhookId": "get-menu",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "MF4gkZsF63B4HI9z",
+          "name": "Webhook Header Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Sample menu - replace with Google Sheets read when credentials are configured\nconst categories = [\n  { name: 'Appetizers', items: [\n    { name: 'Bruschetta', price: 8.99, description: 'Toasted bread with tomatoes and basil' },\n    { name: 'Soup of the Day', price: 6.99, description: 'Ask your server for details' },\n    { name: 'Calamari', price: 10.99, description: 'Crispy fried squid with marinara' }\n  ]},\n  { name: 'Entrees', items: [\n    { name: 'Grilled Salmon', price: 22.99, description: 'Atlantic salmon with seasonal vegetables' },\n    { name: 'Chicken Parmesan', price: 18.99, description: 'Breaded chicken with marinara and mozzarella' },\n    { name: 'Pasta Primavera', price: 15.99, description: 'Seasonal vegetables in garlic cream sauce' },\n    { name: 'Ribeye Steak', price: 29.99, description: '12oz USDA Prime with garlic butter' }\n  ]},\n  { name: 'Desserts', items: [\n    { name: 'Tiramisu', price: 9.99, description: 'Classic Italian coffee dessert' },\n    { name: 'Cheesecake', price: 8.99, description: 'New York style with berry compote' }\n  ]},\n  { name: 'Beverages', items: [\n    { name: 'Fresh Lemonade', price: 3.99, description: 'House-made with fresh lemons' },\n    { name: 'Iced Tea', price: 2.99, description: 'Sweet or unsweetened' },\n    { name: 'Espresso', price: 3.49, description: 'Double shot' }\n  ]}\n];\n\nreturn [{ json: { categories } }];"
+      },
+      "name": "Build Menu",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [700, 300]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Build Menu",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Menu": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

@@ -24,17 +24,21 @@ uv run pytest -v
 
 # Run only offline tests (no API keys needed)
 uv run pytest tests/test_e2e.py::TestWorkflowJSON -v
+uv run pytest tests/test_e2e.py::TestOptimizedAgentStructure -v
 
 # Deploy everything
-uv run python setup/deploy_all.py
+uv run python optimized-agent/deploy.py
+
+# Health check (validate all API connections)
+uv run python optimized-agent/health_check.py
 
 # Deploy individual components
-uv run python setup/retell_conversation_flow.py
-uv run python setup/retell_agent.py
-uv run python setup/n8n_deploy.py n8n-workflows/<workflow>.json
+uv run python optimized-agent/retell/conversation_flow.py
+uv run python optimized-agent/retell/agent.py
+uv run python optimized-agent/n8n/deployer.py <workflow.json>
 
 # Regenerate flow diagram
-uv run python setup/generate_flow_diagram.py
+uv run python optimized-agent/retell/diagram_generator.py
 ```
 
 ## Architecture
@@ -47,8 +51,15 @@ uv run python setup/generate_flow_diagram.py
 
 ## Project Structure
 
-- `setup/` — Python scripts for Retell + n8n setup and deployment
-- `n8n-workflows/` — n8n workflow JSON files (importable via API or UI)
+- `optimized-agent/` — Main package
+  - `config/settings.py` — Central env var config
+  - `retell/conversation_flow.py` — Conversation flow definition (6 nodes, 5 tools)
+  - `retell/agent.py` — Agent config (voice, backchannel, ambient sound)
+  - `retell/diagram_generator.py` — Mermaid diagram generator (supports all 11 Retell node types)
+  - `n8n/deployer.py` — n8n REST API helper (create, activate, deploy workflows)
+  - `n8n/workflows/` — n8n workflow JSON files
+  - `deploy.py` — One-command deployment orchestrator
+  - `health_check.py` — Validates Retell, n8n, and webhook connectivity
 - `tests/` — pytest test suite (API tests skip when services not configured)
 - `diagrams/` — Auto-generated Mermaid UML diagrams (regenerated on flow upload)
 - `docs/plans/` — Design document and implementation plan
@@ -56,20 +67,22 @@ uv run python setup/generate_flow_diagram.py
 ## Conventions
 
 - Use `uv` for all Python operations (never pip/venv)
-- All env vars loaded via `python-dotenv` in `setup/config.py`
+- All env vars loaded via `python-dotenv` in `optimized-agent/config/settings.py`
 - Tests skip gracefully when external services are unavailable
 - n8n workflow JSONs are the source of truth for backend logic
 - Mermaid diagrams auto-regenerate when conversation flow is created/updated
 - Retell SDK model: `gpt-4.1` (not `gpt-4o`)
 - Retell tool headers field: `headers` (dict, not `header`)
+- Retell tools require `tool_id` field
 - `end_call` tool defined at node level (on `node_anything_else`), not flow level
 
 ## Key Files
 
-- `setup/config.py` — Central env var config
-- `setup/retell_conversation_flow.py` — Conversation flow definition (6 nodes, 5 tools)
-- `setup/retell_agent.py` — Agent config (voice, backchannel, ambient sound)
-- `setup/generate_flow_diagram.py` — Mermaid diagram generator (supports all 11 Retell node types)
-- `setup/deploy_all.py` — One-command deployment
-- `setup/n8n_deploy.py` — n8n REST API helper
+- `optimized-agent/config/settings.py` — Central env var config
+- `optimized-agent/retell/conversation_flow.py` — Conversation flow definition (6 nodes, 5 tools)
+- `optimized-agent/retell/agent.py` — Agent config (voice, backchannel, ambient sound)
+- `optimized-agent/retell/diagram_generator.py` — Mermaid diagram generator
+- `optimized-agent/n8n/deployer.py` — n8n REST API helper
+- `optimized-agent/deploy.py` — One-command deployment orchestrator
+- `optimized-agent/health_check.py` — Service connectivity validator
 - `.env.example` — All required environment variables

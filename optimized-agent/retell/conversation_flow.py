@@ -3,6 +3,7 @@ Creates the restaurant AI agent conversation flow in Retell.
 Run once to set up, then note the conversation_flow_id.
 """
 import os
+import sys
 from retell import Retell
 from dotenv import load_dotenv
 
@@ -44,6 +45,7 @@ Payment: All orders are pay-on-pickup. Do not collect payment info.
         tools=[
             {
                 "type": "custom",
+                "tool_id": "tool_get_menu",
                 "name": "get_menu",
                 "description": "Fetch the current restaurant menu with available items and prices. Call this when the customer wants to see what's available or place an order.",
                 "url": f"{WEBHOOK_BASE}/get-menu",
@@ -52,6 +54,7 @@ Payment: All orders are pay-on-pickup. Do not collect payment info.
             },
             {
                 "type": "custom",
+                "tool_id": "tool_save_reservation",
                 "name": "save_reservation",
                 "description": "Save a new reservation after collecting all details from the caller.",
                 "url": f"{WEBHOOK_BASE}/save-reservation",
@@ -72,6 +75,7 @@ Payment: All orders are pay-on-pickup. Do not collect payment info.
             },
             {
                 "type": "custom",
+                "tool_id": "tool_save_order",
                 "name": "save_order",
                 "description": "Save a new pickup order after confirming items and total with the caller.",
                 "url": f"{WEBHOOK_BASE}/save-order",
@@ -101,6 +105,7 @@ Payment: All orders are pay-on-pickup. Do not collect payment info.
             },
             {
                 "type": "custom",
+                "tool_id": "tool_save_feedback",
                 "name": "save_feedback",
                 "description": "Save customer feedback or complaints.",
                 "url": f"{WEBHOOK_BASE}/save-feedback",
@@ -117,6 +122,7 @@ Payment: All orders are pay-on-pickup. Do not collect payment info.
             },
             {
                 "type": "custom",
+                "tool_id": "tool_send_confirmation",
                 "name": "send_confirmation",
                 "description": "Send SMS confirmation for a reservation or order.",
                 "url": f"{WEBHOOK_BASE}/send-confirmation",
@@ -342,7 +348,8 @@ Call save_feedback with their feedback text and phone number (from call metadata
     print(f"  Nodes: {len(flow.nodes)}")
 
     # Auto-generate UML diagram
-    from setup.generate_flow_diagram import save_diagrams
+    sys.path.insert(0, os.path.dirname(__file__))
+    from diagram_generator import save_diagrams
     save_diagrams(flow)
 
     return flow

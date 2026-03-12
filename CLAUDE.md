@@ -25,6 +25,7 @@ uv run pytest -v
 # Run only offline tests (no API keys needed)
 uv run pytest tests/test_e2e.py::TestWorkflowJSON -v
 uv run pytest tests/test_e2e.py::TestOptimizedAgentStructure -v
+uv run pytest tests/test_e2e.py::TestFlowConfigToolIds -v
 
 # Deploy everything
 uv run python optimized-agent/deploy.py
@@ -53,7 +54,8 @@ uv run python optimized-agent/retell/diagram_generator.py
 
 - `optimized-agent/` — Main package
   - `config/settings.py` — Central env var config
-  - `retell/conversation_flow.py` — Conversation flow definition (6 nodes, 5 tools)
+  - `retell/_flow_config.py` — Shared flow config (nodes, prompts, model, tool_ids) used by conversation_flow.py
+  - `retell/conversation_flow.py` — HTTP conversation flow deployer (5 custom HTTP tools)
   - `retell/agent.py` — Agent config (voice, backchannel, ambient sound)
   - `retell/diagram_generator.py` — Mermaid diagram generator (supports all 11 Retell node types)
   - `n8n/deployer.py` — n8n REST API helper (create, activate, deploy workflows)
@@ -74,12 +76,15 @@ uv run python optimized-agent/retell/diagram_generator.py
 - Retell SDK model: `gpt-4.1` (not `gpt-4o`)
 - Retell tool headers field: `headers` (dict, not `header`)
 - Retell tools require `tool_id` field
-- `end_call` tool defined at node level (on `node_anything_else`), not flow level
+- `end_call` tool defined at node level (on `node_greeting` and `node_anything_else`), not flow level
+- Nodes MUST have `tool_ids` to reference flow-level tools (e.g., `["tool_get_menu", "tool_save_order"]`)
+- Node prompts MUST use "You MUST call [tool]" language to ensure tool invocation
 
 ## Key Files
 
 - `optimized-agent/config/settings.py` — Central env var config
-- `optimized-agent/retell/conversation_flow.py` — Conversation flow definition (6 nodes, 5 tools)
+- `optimized-agent/retell/_flow_config.py` — Shared flow config (nodes, prompts, model, tool_ids)
+- `optimized-agent/retell/conversation_flow.py` — HTTP conversation flow deployer (6 nodes, 5 tools)
 - `optimized-agent/retell/agent.py` — Agent config (voice, backchannel, ambient sound)
 - `optimized-agent/retell/diagram_generator.py` — Mermaid diagram generator
 - `optimized-agent/n8n/deployer.py` — n8n REST API helper

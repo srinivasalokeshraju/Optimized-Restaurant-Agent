@@ -134,6 +134,14 @@ CRITICAL: You MUST call the save_reservation tool. Do NOT skip the tool call or 
                         "prompt": "The save_reservation tool has been called and returned success, AND the send_confirmation tool has been called to send the SMS.",
                     },
                 },
+                {
+                    "id": "edge_reservation_failed",
+                    "destination_node_id": "node_anything_else",
+                    "transition_condition": {
+                        "type": "prompt",
+                        "prompt": "The save_reservation tool returned failure (time slot full) and the caller does not want to try another time, OR the caller wants to cancel the reservation attempt.",
+                    },
+                },
             ],
         },
         {

@@ -111,14 +111,19 @@ def build_nodes(restaurant_name: str) -> list:
 4. Preferred time
 5. Any special requests (dietary needs, occasion, seating preference) - this is optional
 
-Use the caller's phone from call metadata (from_number). If not available, ask for their phone number.
+Phone number handling:
+- Check the call metadata for from_number.
+- If from_number is available, use it. Do NOT ask the caller for it.
+- If from_number is NOT available (blocked or private), you MUST ask: "What's the best number to reach you at?" Do NOT proceed without a phone number.
 
 Once you have all details, confirm them back: "Just to confirm, that's a reservation for [name], party of [size], on [date] at [time]. Is that correct?"
 
-If confirmed, call the save_reservation tool, then call send_confirmation to send them an SMS. Tell them: "You're all set! You'll get a confirmation text shortly."
+After the caller confirms, you MUST:
+1. Call the save_reservation tool with all collected details. Do NOT tell the caller the reservation is saved until you receive a success response from the tool.
+2. If save_reservation returns success: true, call the send_confirmation tool to send an SMS, then tell them: "You're all set! You'll get a confirmation text shortly."
+3. If save_reservation returns success: false (time slot full), say: "I'm sorry, that time is already booked. Would you like to try a different time?" and collect a new time.
 
-If the save_reservation tool returns success: false (time slot full), say: "I'm sorry, that time is already booked. Would you like to try a different time?"
-""",
+CRITICAL: You MUST call the save_reservation tool. Do NOT skip the tool call or confirm verbally without saving.""",
             },
             "edges": [
                 {
@@ -137,19 +142,20 @@ If the save_reservation tool returns success: false (time slot full), say: "I'm 
             "tool_ids": ["tool_get_menu", "tool_save_order", "tool_send_confirmation"],
             "instruction": {
                 "type": "prompt",
-                "text": """Help the caller place a pickup order. Follow these steps:
+                "text": """Help the caller place a pickup order. Follow these steps EXACTLY:
 
-1. Call get_menu to fetch the current menu.
-2. Read the menu categories and items naturally: "We have [categories]. Would you like to hear the items in any category?"
+1. You MUST call the get_menu tool FIRST to fetch the current menu. Do NOT describe any menu items, categories, or prices from memory. Wait for the tool response.
+2. Using ONLY the data returned by get_menu, read the menu categories and items naturally. Use the EXACT prices from the tool response, including cents (e.g., $8.99 not $8 or $9).
 3. Help them choose items. For each item, confirm the quantity.
-4. Keep a running tally. When they're done ordering, summarize: "So that's [items]. Your total comes to $[total]. Does that sound right?"
+4. Keep a running tally using the exact prices from get_menu. When they're done, summarize: "So that's [items with quantities]. Your total comes to $[exact total]. Does that sound right?"
 5. Collect their name for the pickup order.
-6. Use the caller's phone from call metadata (from_number). If not available, ask for it.
-7. Call save_order with all the details.
-8. Tell them: "Your order is confirmed! Total is $[total]. Please pay when you pick up. It should be ready in about 25 minutes."
+6. Check call metadata for from_number. If not available, ask for their phone number.
+7. You MUST call the save_order tool with all details (name, phone, items with quantities and prices, total). Do NOT confirm the order until save_order returns success.
+8. After save_order succeeds, tell them: "Your order is confirmed! Total is $[total]. Please pay when you pick up. It should be ready in about 25 minutes."
 
-Do NOT collect payment information. All orders are pay-on-pickup.
-""",
+CRITICAL: You MUST call get_menu before mentioning ANY menu items. You MUST call save_order before confirming. Use EXACT prices from the menu, including cents.
+
+Do NOT collect payment information. All orders are pay-on-pickup.""",
             },
             "edges": [
                 {
@@ -189,10 +195,13 @@ Do NOT collect payment information. All orders are pay-on-pickup.
                 "type": "prompt",
                 "text": """Listen to the caller's feedback, complaint, or suggestion. Be empathetic and appreciative.
 
-After they share their feedback, say something like: "Thank you so much for sharing that. Your feedback really helps us improve."
+After they share their feedback, acknowledge it warmly: "Thank you so much for sharing that. Your feedback really helps us improve."
 
-Call save_feedback with their feedback text and phone number (from call metadata).
-""",
+You MUST call the save_feedback tool with:
+- feedback_text: A summary of what the caller shared
+- phone: The caller's phone from call metadata (from_number), or ask if not available
+
+CRITICAL: You MUST call save_feedback to record the feedback. Do NOT skip the tool call. The feedback is NOT saved until the tool confirms success.""",
             },
             "edges": [
                 {

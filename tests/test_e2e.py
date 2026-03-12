@@ -274,3 +274,93 @@ class TestOptimizedAgentStructure:
         import ast
         with open(os.path.join(self.BASE_DIR, "health_check.py")) as f:
             ast.parse(f.read())
+
+    def test_flow_config_exists(self):
+        """_flow_config.py must exist for shared node definitions."""
+        assert os.path.isfile(os.path.join(self.BASE_DIR, "retell", "_flow_config.py"))
+
+
+# ---------------------------------------------------------------------------
+# Flow Config Tool IDs validation (offline)
+# ---------------------------------------------------------------------------
+
+class TestFlowConfigToolIds:
+    """Validate that build_nodes assigns correct tool_ids to each node."""
+
+    def _get_node(self, node_id):
+        from importlib.util import spec_from_file_location, module_from_spec
+        spec = spec_from_file_location(
+            "_flow_config",
+            os.path.join(os.path.dirname(__file__), "..", "optimized-agent", "retell", "_flow_config.py"),
+        )
+        mod = module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        nodes = mod.build_nodes("Test Restaurant")
+        return next(n for n in nodes if n["id"] == node_id)
+
+    def test_node_order_has_tool_ids(self):
+        node = self._get_node("node_order")
+        assert "tool_ids" in node, "node_order must have tool_ids"
+        ids = set(node["tool_ids"])
+        assert "tool_get_menu" in ids, "node_order needs tool_get_menu"
+        assert "tool_save_order" in ids, "node_order needs tool_save_order"
+        assert "tool_send_confirmation" in ids, "node_order needs tool_send_confirmation"
+
+    def test_node_reservation_has_tool_ids(self):
+        node = self._get_node("node_reservation")
+        assert "tool_ids" in node, "node_reservation must have tool_ids"
+        ids = set(node["tool_ids"])
+        assert "tool_save_reservation" in ids, "node_reservation needs tool_save_reservation"
+        assert "tool_send_confirmation" in ids, "node_reservation needs tool_send_confirmation"
+
+    def test_node_feedback_has_tool_ids(self):
+        node = self._get_node("node_feedback")
+        assert "tool_ids" in node, "node_feedback must have tool_ids"
+        ids = set(node["tool_ids"])
+        assert "tool_save_feedback" in ids, "node_feedback needs tool_save_feedback"
+
+    def test_node_greeting_has_end_call_tool(self):
+        node = self._get_node("node_greeting")
+        assert "tools" in node, "node_greeting must have tools"
+        tool_names = {t["name"] for t in node["tools"]}
+        assert "end_call" in tool_names, "node_greeting needs end_call for early exit"
+
+    def test_node_greeting_has_goodbye_edge(self):
+        node = self._get_node("node_greeting")
+        edge_ids = {e["id"] for e in node["edges"]}
+        assert "edge_greeting_goodbye" in edge_ids, "node_greeting needs a goodbye edge"
+        goodbye_edge = next(e for e in node["edges"] if e["id"] == "edge_greeting_goodbye")
+        assert goodbye_edge["destination_node_id"] == "node_anything_else"
+
+    def test_node_order_prompt_mandates_get_menu(self):
+        node = self._get_node("node_order")
+        prompt = node["instruction"]["text"]
+        assert "MUST" in prompt and "get_menu" in prompt, "node_order prompt must mandate get_menu tool"
+
+    def test_node_reservation_prompt_mandates_save(self):
+        node = self._get_node("node_reservation")
+        prompt = node["instruction"]["text"]
+        assert "MUST" in prompt and "save_reservation" in prompt, "node_reservation prompt must mandate save_reservation"
+
+    def test_node_feedback_prompt_mandates_save(self):
+        node = self._get_node("node_feedback")
+        prompt = node["instruction"]["text"]
+        assert "MUST" in prompt and "save_feedback" in prompt, "node_feedback prompt must mandate save_feedback"
+
+    def test_reservation_transition_requires_tool_success(self):
+        node = self._get_node("node_reservation")
+        edge = next(e for e in node["edges"] if e["id"] == "edge_reservation_done")
+        prompt = edge["transition_condition"]["prompt"]
+        assert "save_reservation" in prompt.lower() and ("tool" in prompt.lower() or "returned" in prompt.lower())
+
+    def test_order_transition_requires_tool_success(self):
+        node = self._get_node("node_order")
+        edge = next(e for e in node["edges"] if e["id"] == "edge_order_done")
+        prompt = edge["transition_condition"]["prompt"]
+        assert "save_order" in prompt.lower() and ("tool" in prompt.lower() or "returned" in prompt.lower())
+
+    def test_feedback_transition_requires_tool_success(self):
+        node = self._get_node("node_feedback")
+        edge = next(e for e in node["edges"] if e["id"] == "edge_feedback_done")
+        prompt = edge["transition_condition"]["prompt"]
+        assert "save_feedback" in prompt.lower() and ("tool" in prompt.lower() or "returned" in prompt.lower())

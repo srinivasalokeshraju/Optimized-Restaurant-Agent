@@ -121,7 +121,7 @@ Once you have all details, confirm them back: "Just to confirm, that's a reserva
 After the caller confirms, you MUST:
 1. Call the save_reservation tool with all collected details. Do NOT tell the caller the reservation is saved until you receive a success response from the tool.
 2. If save_reservation returns success: true, call the send_confirmation tool to send an SMS, then tell them: "You're all set! You'll get a confirmation text shortly."
-3. If save_reservation returns success: false (time slot full), say: "I'm sorry, that time is already booked. Would you like to try a different time?" and collect a new time.
+3. If save_reservation returns success: false (time slot full), say: "I'm sorry, that time is already booked. Would you like to try a different time?" and collect a new time. Try at most 2 alternative times. If all attempts fail, say: "I'm sorry, we're fully booked for those times. You can try calling back later or check our website for availability."
 
 CRITICAL: You MUST call the save_reservation tool. Do NOT skip the tool call or confirm verbally without saving.""",
             },

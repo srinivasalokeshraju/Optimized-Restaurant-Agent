@@ -48,6 +48,13 @@ def build_nodes(restaurant_name: str) -> list:
                 "type": "prompt",
                 "text": f"Greet the caller warmly: 'Hi, thanks for calling {restaurant_name}! How can I help you today?' Then listen for what they need.",
             },
+            "tools": [
+                {
+                    "type": "end_call",
+                    "name": "end_call",
+                    "description": "End the call when the caller says goodbye, has the wrong number, or wants to hang up.",
+                },
+            ],
             "edges": [
                 {
                     "id": "edge_to_reservation",
@@ -79,6 +86,14 @@ def build_nodes(restaurant_name: str) -> list:
                     "transition_condition": {
                         "type": "prompt",
                         "prompt": "The caller wants to give feedback, make a complaint, or share a suggestion.",
+                    },
+                },
+                {
+                    "id": "edge_greeting_goodbye",
+                    "destination_node_id": "node_anything_else",
+                    "transition_condition": {
+                        "type": "prompt",
+                        "prompt": "The caller wants to end the call, said goodbye, has the wrong number, or does not need any help.",
                     },
                 },
             ],

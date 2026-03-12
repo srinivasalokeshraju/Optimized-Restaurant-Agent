@@ -131,7 +131,7 @@ CRITICAL: You MUST call the save_reservation tool. Do NOT skip the tool call or 
                     "destination_node_id": "node_anything_else",
                     "transition_condition": {
                         "type": "prompt",
-                        "prompt": "The reservation has been successfully saved and confirmed.",
+                        "prompt": "The save_reservation tool has been called and returned success, AND the send_confirmation tool has been called to send the SMS.",
                     },
                 },
             ],
@@ -163,7 +163,7 @@ Do NOT collect payment information. All orders are pay-on-pickup.""",
                     "destination_node_id": "node_anything_else",
                     "transition_condition": {
                         "type": "prompt",
-                        "prompt": "The order has been successfully saved and confirmed.",
+                        "prompt": "The save_order tool has been called and returned success, and the caller has been informed of the total, pickup time, and pay-on-pickup policy.",
                     },
                 },
             ],
@@ -209,7 +209,7 @@ CRITICAL: You MUST call save_feedback to record the feedback. Do NOT skip the to
                     "destination_node_id": "node_anything_else",
                     "transition_condition": {
                         "type": "prompt",
-                        "prompt": "The feedback has been saved and acknowledged.",
+                        "prompt": "The save_feedback tool has been called and returned success, and the caller's feedback has been acknowledged.",
                     },
                 },
             ],

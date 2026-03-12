@@ -86,6 +86,7 @@ def build_nodes(restaurant_name: str) -> list:
         {
             "id": "node_reservation",
             "type": "conversation",
+            "tool_ids": ["tool_save_reservation", "tool_send_confirmation"],
             "instruction": {
                 "type": "prompt",
                 "text": """Help the caller make a reservation. Collect these details one at a time in natural conversation:
@@ -118,6 +119,7 @@ If the save_reservation tool returns success: false (time slot full), say: "I'm 
         {
             "id": "node_order",
             "type": "conversation",
+            "tool_ids": ["tool_get_menu", "tool_save_order", "tool_send_confirmation"],
             "instruction": {
                 "type": "prompt",
                 "text": """Help the caller place a pickup order. Follow these steps:
@@ -167,6 +169,7 @@ Do NOT collect payment information. All orders are pay-on-pickup.
         {
             "id": "node_feedback",
             "type": "conversation",
+            "tool_ids": ["tool_save_feedback"],
             "instruction": {
                 "type": "prompt",
                 "text": """Listen to the caller's feedback, complaint, or suggestion. Be empathetic and appreciative.

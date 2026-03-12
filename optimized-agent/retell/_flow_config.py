@@ -1,0 +1,239 @@
+"""
+Shared conversation flow configuration used by both HTTP and MCP agents.
+
+Pure data module — no Retell SDK imports, no API calls.
+"""
+
+GLOBAL_PROMPT = """You are the friendly phone assistant for {restaurant_name}.
+You help callers with three things:
+1. Making reservations
+2. Placing pickup orders from our menu
+3. Answering questions about hours, location, and taking feedback
+
+Personality: warm, efficient, conversational. Use the caller's name once you know it.
+Keep responses concise - this is a phone call, not a chatbot.
+
+Restaurant info (use when asked):
+- Hours: Mon-Thu 11am-9pm, Fri-Sat 11am-10pm, Sun 12pm-8pm
+- Address: 123 Main Street, Suite A
+- Parking: Free parking lot behind the building
+- Cuisine: American comfort food with seasonal specials
+
+Phone number handling:
+- The caller's phone number is available in the call metadata as from_number.
+- If from_number is available, use it for reservations and orders without asking.
+- If from_number is not available (blocked/private), ask: "What's the best number to reach you at?"
+
+Payment: All orders are pay-on-pickup. Do not collect payment info.
+"""
+
+MODEL_CHOICE = {"type": "cascading", "model": "gpt-4.1"}
+
+MODEL_TEMPERATURE = 0.7
+
+START_NODE_ID = "node_greeting"
+
+
+def build_nodes(restaurant_name: str) -> list:
+    """Return the 6-node list for the conversation flow.
+
+    Nodes: greeting, reservation, order, info, feedback, anything_else.
+    All edges and transition conditions are included.
+    """
+    return [
+        {
+            "id": "node_greeting",
+            "type": "conversation",
+            "instruction": {
+                "type": "prompt",
+                "text": f"Greet the caller warmly: 'Hi, thanks for calling {restaurant_name}! How can I help you today?' Then listen for what they need.",
+            },
+            "edges": [
+                {
+                    "id": "edge_to_reservation",
+                    "destination_node_id": "node_reservation",
+                    "transition_condition": {
+                        "type": "prompt",
+                        "prompt": "The caller wants to make a reservation, book a table, or reserve a spot.",
+                    },
+                },
+                {
+                    "id": "edge_to_order",
+                    "destination_node_id": "node_order",
+                    "transition_condition": {
+                        "type": "prompt",
+                        "prompt": "The caller wants to place an order, hear the menu, or order food for pickup.",
+                    },
+                },
+                {
+                    "id": "edge_to_info",
+                    "destination_node_id": "node_info",
+                    "transition_condition": {
+                        "type": "prompt",
+                        "prompt": "The caller asks about hours, location, parking, or general restaurant information.",
+                    },
+                },
+                {
+                    "id": "edge_to_feedback",
+                    "destination_node_id": "node_feedback",
+                    "transition_condition": {
+                        "type": "prompt",
+                        "prompt": "The caller wants to give feedback, make a complaint, or share a suggestion.",
+                    },
+                },
+            ],
+        },
+        {
+            "id": "node_reservation",
+            "type": "conversation",
+            "instruction": {
+                "type": "prompt",
+                "text": """Help the caller make a reservation. Collect these details one at a time in natural conversation:
+1. Name for the reservation
+2. Party size (how many guests)
+3. Preferred date
+4. Preferred time
+5. Any special requests (dietary needs, occasion, seating preference) - this is optional
+
+Use the caller's phone from call metadata (from_number). If not available, ask for their phone number.
+
+Once you have all details, confirm them back: "Just to confirm, that's a reservation for [name], party of [size], on [date] at [time]. Is that correct?"
+
+If confirmed, call the save_reservation tool, then call send_confirmation to send them an SMS. Tell them: "You're all set! You'll get a confirmation text shortly."
+
+If the save_reservation tool returns success: false (time slot full), say: "I'm sorry, that time is already booked. Would you like to try a different time?"
+""",
+            },
+            "edges": [
+                {
+                    "id": "edge_reservation_done",
+                    "destination_node_id": "node_anything_else",
+                    "transition_condition": {
+                        "type": "prompt",
+                        "prompt": "The reservation has been successfully saved and confirmed.",
+                    },
+                },
+            ],
+        },
+        {
+            "id": "node_order",
+            "type": "conversation",
+            "instruction": {
+                "type": "prompt",
+                "text": """Help the caller place a pickup order. Follow these steps:
+
+1. Call get_menu to fetch the current menu.
+2. Read the menu categories and items naturally: "We have [categories]. Would you like to hear the items in any category?"
+3. Help them choose items. For each item, confirm the quantity.
+4. Keep a running tally. When they're done ordering, summarize: "So that's [items]. Your total comes to $[total]. Does that sound right?"
+5. Collect their name for the pickup order.
+6. Use the caller's phone from call metadata (from_number). If not available, ask for it.
+7. Call save_order with all the details.
+8. Tell them: "Your order is confirmed! Total is $[total]. Please pay when you pick up. It should be ready in about 25 minutes."
+
+Do NOT collect payment information. All orders are pay-on-pickup.
+""",
+            },
+            "edges": [
+                {
+                    "id": "edge_order_done",
+                    "destination_node_id": "node_anything_else",
+                    "transition_condition": {
+                        "type": "prompt",
+                        "prompt": "The order has been successfully saved and confirmed.",
+                    },
+                },
+            ],
+        },
+        {
+            "id": "node_info",
+            "type": "conversation",
+            "instruction": {
+                "type": "prompt",
+                "text": """Answer the caller's question about the restaurant using the info in the global prompt (hours, address, parking, cuisine type). Be helpful and concise. If they ask something you don't know, say: "I'm not sure about that, but you can check our website or ask when you visit."
+""",
+            },
+            "edges": [
+                {
+                    "id": "edge_info_done",
+                    "destination_node_id": "node_anything_else",
+                    "transition_condition": {
+                        "type": "prompt",
+                        "prompt": "The caller's question has been answered.",
+                    },
+                },
+            ],
+        },
+        {
+            "id": "node_feedback",
+            "type": "conversation",
+            "instruction": {
+                "type": "prompt",
+                "text": """Listen to the caller's feedback, complaint, or suggestion. Be empathetic and appreciative.
+
+After they share their feedback, say something like: "Thank you so much for sharing that. Your feedback really helps us improve."
+
+Call save_feedback with their feedback text and phone number (from call metadata).
+""",
+            },
+            "edges": [
+                {
+                    "id": "edge_feedback_done",
+                    "destination_node_id": "node_anything_else",
+                    "transition_condition": {
+                        "type": "prompt",
+                        "prompt": "The feedback has been saved and acknowledged.",
+                    },
+                },
+            ],
+        },
+        {
+            "id": "node_anything_else",
+            "type": "conversation",
+            "instruction": {
+                "type": "prompt",
+                "text": f"Ask: 'Is there anything else I can help you with?' If yes, listen and route to the right flow. If no, say: 'Thanks for calling {restaurant_name}! Have a great day!' and call end_call.",
+            },
+            "tools": [
+                {
+                    "type": "end_call",
+                    "name": "end_call",
+                    "description": "End the call when the caller is done and has no more requests.",
+                },
+            ],
+            "edges": [
+                {
+                    "id": "edge_back_to_reservation",
+                    "destination_node_id": "node_reservation",
+                    "transition_condition": {
+                        "type": "prompt",
+                        "prompt": "The caller wants to make a reservation.",
+                    },
+                },
+                {
+                    "id": "edge_back_to_order",
+                    "destination_node_id": "node_order",
+                    "transition_condition": {
+                        "type": "prompt",
+                        "prompt": "The caller wants to place an order.",
+                    },
+                },
+                {
+                    "id": "edge_back_to_info",
+                    "destination_node_id": "node_info",
+                    "transition_condition": {
+                        "type": "prompt",
+                        "prompt": "The caller has another question about the restaurant.",
+                    },
+                },
+                {
+                    "id": "edge_back_to_feedback",
+                    "destination_node_id": "node_feedback",
+                    "transition_condition": {
+                        "type": "prompt",
+                        "prompt": "The caller wants to give feedback.",
+                    },
+                },
+            ],
+        },
+    ]

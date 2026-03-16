@@ -329,3 +329,15 @@ class TestOrderPromptBehavior:
     def test_order_prompt_hides_prices_during_listing(self):
         """The order prompt must NOT show prices when listing category items."""
         assert "Do NOT mention prices unless the caller asks" in self.order_prompt
+
+    def test_order_prompt_mandates_get_menu_tool_call(self):
+        """The order prompt must REQUIRE calling get_menu (not optional)."""
+        assert "MUST call the get_menu tool" in self.order_prompt
+
+    def test_order_prompt_mandates_save_order_tool_call(self):
+        """The order prompt must REQUIRE calling save_order before confirming."""
+        assert "MUST call the save_order tool" in self.order_prompt
+
+    def test_order_prompt_forbids_guessing_menu(self):
+        """The order prompt must forbid making up menu items."""
+        assert "Do NOT make up or guess menu items" in self.order_prompt

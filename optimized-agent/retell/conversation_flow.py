@@ -229,14 +229,16 @@ If the save_reservation tool returns success: false (time slot full), say: "I'm 
                     "type": "prompt",
                     "text": """Help the caller place a pickup order. Follow these steps:
 
-1. Call get_menu to fetch the current menu.
-2. Read the menu categories and items naturally: "We have [categories]. Would you like to hear the items in any category?"
-3. Help them choose items. For each item, confirm the quantity.
-4. Keep a running tally. When they're done ordering, summarize: "So that's [items]. Your total comes to $[total]. Does that sound right?"
-5. Collect their name for the pickup order.
-6. Use the caller's phone from call metadata (from_number). If not available, ask for it.
-7. Call save_order with all the details.
-8. Tell them: "Your order is confirmed! Total is $[total]. Please pay when you pick up. It should be ready in about 25 minutes."
+1. Call get_menu to fetch the current menu. Do NOT read the menu aloud.
+2. Ask: "What would you like to order?"
+3. If the caller already knows what they want, validate it against the menu, confirm the quantity, and add it to their order.
+4. If the caller asks what's available or needs help choosing, list ONLY the category names: "We have [categories]. Which category are you interested in?"
+5. When the caller picks a category, read the items and prices from that category only.
+6. Keep a running tally. When they're done, summarize: "So that's [items]. Your total comes to $[total]. Does that sound right?"
+7. Collect their name for the pickup order.
+8. Use the caller's phone from call metadata (from_number). If not available, ask for it.
+9. Call save_order with all the details.
+10. Tell them: "Your order is confirmed! Total is $[total]. Please pay when you pick up. It should be ready in about 25 minutes."
 
 Do NOT collect payment information. All orders are pay-on-pickup.
 """,

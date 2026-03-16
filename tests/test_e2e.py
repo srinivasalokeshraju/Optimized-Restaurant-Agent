@@ -341,3 +341,73 @@ class TestOrderPromptBehavior:
     def test_order_prompt_forbids_guessing_menu(self):
         """The order prompt must forbid making up menu items."""
         assert "Do NOT make up or guess menu items" in self.order_prompt
+
+
+# ---------------------------------------------------------------------------
+# Node tool_ids validation (offline)
+# ---------------------------------------------------------------------------
+
+class TestNodeToolIds:
+    """Validate that conversation flow nodes declare the correct tool_ids.
+
+    Without tool_ids, flow-level tools are invisible to the LLM inside each
+    node.  These tests ensure every tool-using node lists the exact set of
+    tool_ids it needs.
+    """
+
+    @pytest.fixture(autouse=True)
+    def _load_config(self):
+        """Import create_conversation_flow_config and cache all nodes.
+
+        Uses importlib to load the module by file path so that the local
+        ``optimized-agent/retell/`` package does not shadow the installed
+        ``retell-sdk`` library.
+        """
+        import importlib.util
+
+        module_path = os.path.join(
+            os.path.dirname(__file__),
+            "..", "optimized-agent", "retell", "conversation_flow.py",
+        )
+        spec = importlib.util.spec_from_file_location(
+            "conversation_flow", module_path
+        )
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        config = mod.create_conversation_flow_config()
+        self.nodes = {n["id"]: n for n in config["nodes"]}
+
+    # -- Tool-using nodes must declare the right tool_ids -------------------
+
+    def test_order_node_has_correct_tool_ids(self):
+        """node_order must activate get_menu, save_order, and send_confirmation."""
+        expected = ["tool_get_menu", "tool_save_order", "tool_send_confirmation"]
+        assert self.nodes["node_order"].get("tool_ids") == expected
+
+    def test_reservation_node_has_correct_tool_ids(self):
+        """node_reservation must activate save_reservation and send_confirmation."""
+        expected = ["tool_save_reservation", "tool_send_confirmation"]
+        assert self.nodes["node_reservation"].get("tool_ids") == expected
+
+    def test_feedback_node_has_correct_tool_ids(self):
+        """node_feedback must activate save_feedback."""
+        expected = ["tool_save_feedback"]
+        assert self.nodes["node_feedback"].get("tool_ids") == expected
+
+    # -- Non-tool nodes must NOT have tool_ids ------------------------------
+
+    def test_greeting_node_has_no_tool_ids(self):
+        """node_greeting should not activate any flow-level tools."""
+        tool_ids = self.nodes["node_greeting"].get("tool_ids", [])
+        assert tool_ids == [], f"node_greeting should have no tool_ids, got {tool_ids}"
+
+    def test_info_node_has_no_tool_ids(self):
+        """node_info should not activate any flow-level tools."""
+        tool_ids = self.nodes["node_info"].get("tool_ids", [])
+        assert tool_ids == [], f"node_info should have no tool_ids, got {tool_ids}"
+
+    def test_anything_else_node_has_no_tool_ids(self):
+        """node_anything_else uses node-level end_call, no flow-level tool_ids."""
+        tool_ids = self.nodes["node_anything_else"].get("tool_ids", [])
+        assert tool_ids == [], f"node_anything_else should have no tool_ids, got {tool_ids}"

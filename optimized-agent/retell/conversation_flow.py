@@ -193,6 +193,7 @@ Payment: All orders are pay-on-pickup. Do not collect payment info.
             {
                 "id": "node_reservation",
                 "type": "conversation",
+                "tool_ids": ["tool_save_reservation", "tool_send_confirmation"],
                 "instruction": {
                     "type": "prompt",
                     "text": """Help the caller make a reservation. Collect these details one at a time in natural conversation:
@@ -229,6 +230,7 @@ Do NOT tell the caller the reservation is confirmed without calling the save_res
             {
                 "id": "node_order",
                 "type": "conversation",
+                "tool_ids": ["tool_get_menu", "tool_save_order", "tool_send_confirmation"],
                 "instruction": {
                     "type": "prompt",
                     "text": """Help the caller place a pickup order. Follow these steps:
@@ -285,6 +287,7 @@ Do NOT confirm an order without calling the save_order tool first.
             {
                 "id": "node_feedback",
                 "type": "conversation",
+                "tool_ids": ["tool_save_feedback"],
                 "instruction": {
                     "type": "prompt",
                     "text": """Listen to the caller's feedback, complaint, or suggestion. Be empathetic and appreciative.

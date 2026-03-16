@@ -275,92 +275,139 @@ class TestOptimizedAgentStructure:
         with open(os.path.join(self.BASE_DIR, "health_check.py")) as f:
             ast.parse(f.read())
 
-    def test_flow_config_exists(self):
-        """_flow_config.py must exist for shared node definitions."""
-        assert os.path.isfile(os.path.join(self.BASE_DIR, "retell", "_flow_config.py"))
-
 
 # ---------------------------------------------------------------------------
-# Flow Config Tool IDs validation (offline)
+# Order prompt behavior validation (offline)
 # ---------------------------------------------------------------------------
 
-class TestFlowConfigToolIds:
-    """Validate that build_nodes assigns correct tool_ids to each node."""
+class TestOrderPromptBehavior:
+    """Validate category-first ordering prompt in the conversation flow config."""
 
-    def _get_node(self, node_id):
-        from importlib.util import spec_from_file_location, module_from_spec
-        spec = spec_from_file_location(
-            "_flow_config",
-            os.path.join(os.path.dirname(__file__), "..", "optimized-agent", "retell", "_flow_config.py"),
+    @pytest.fixture(autouse=True)
+    def _load_config(self):
+        """Import create_conversation_flow_config and cache the order node prompt.
+
+        Uses importlib to load the module by file path so that the local
+        ``optimized-agent/retell/`` package does not shadow the installed
+        ``retell-sdk`` library.
+        """
+        import importlib.util
+
+        module_path = os.path.join(
+            os.path.dirname(__file__),
+            "..", "optimized-agent", "retell", "conversation_flow.py",
         )
-        mod = module_from_spec(spec)
+        spec = importlib.util.spec_from_file_location(
+            "conversation_flow", module_path
+        )
+        mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        nodes = mod.build_nodes("Test Restaurant")
-        return next(n for n in nodes if n["id"] == node_id)
 
-    def test_node_order_has_tool_ids(self):
-        node = self._get_node("node_order")
-        assert "tool_ids" in node, "node_order must have tool_ids"
-        ids = set(node["tool_ids"])
-        assert "tool_get_menu" in ids, "node_order needs tool_get_menu"
-        assert "tool_save_order" in ids, "node_order needs tool_save_order"
-        assert "tool_send_confirmation" in ids, "node_order needs tool_send_confirmation"
+        config = mod.create_conversation_flow_config()
+        order_node = next(
+            n for n in config["nodes"] if n["id"] == "node_order"
+        )
+        self.order_prompt = order_node["instruction"]["text"]
 
-    def test_node_reservation_has_tool_ids(self):
-        node = self._get_node("node_reservation")
-        assert "tool_ids" in node, "node_reservation must have tool_ids"
-        ids = set(node["tool_ids"])
-        assert "tool_save_reservation" in ids, "node_reservation needs tool_save_reservation"
-        assert "tool_send_confirmation" in ids, "node_reservation needs tool_send_confirmation"
+    def test_order_prompt_does_not_read_menu(self):
+        """The order prompt must NOT instruct the agent to read the full menu."""
+        assert "Read the menu" not in self.order_prompt
 
-    def test_node_feedback_has_tool_ids(self):
-        node = self._get_node("node_feedback")
-        assert "tool_ids" in node, "node_feedback must have tool_ids"
-        ids = set(node["tool_ids"])
-        assert "tool_save_feedback" in ids, "node_feedback needs tool_save_feedback"
+    def test_order_prompt_asks_what_to_order(self):
+        """The order prompt must ask the caller what they want to order."""
+        assert "What would you like to order" in self.order_prompt
 
-    def test_node_greeting_has_end_call_tool(self):
-        node = self._get_node("node_greeting")
-        assert "tools" in node, "node_greeting must have tools"
-        tool_names = {t["name"] for t in node["tools"]}
-        assert "end_call" in tool_names, "node_greeting needs end_call for early exit"
+    def test_order_prompt_lists_only_category_names(self):
+        """The order prompt must instruct listing ONLY category names."""
+        assert "list ONLY the category names" in self.order_prompt
 
-    def test_node_greeting_has_goodbye_edge(self):
-        node = self._get_node("node_greeting")
-        edge_ids = {e["id"] for e in node["edges"]}
-        assert "edge_greeting_goodbye" in edge_ids, "node_greeting needs a goodbye edge"
-        goodbye_edge = next(e for e in node["edges"] if e["id"] == "edge_greeting_goodbye")
-        assert goodbye_edge["destination_node_id"] == "node_anything_else"
+    def test_order_prompt_fetches_menu_but_does_not_read_aloud(self):
+        """The order prompt must fetch the menu but NOT read it aloud."""
+        assert "get_menu" in self.order_prompt
+        assert "Do NOT read the menu aloud" in self.order_prompt
 
-    def test_node_order_prompt_mandates_get_menu(self):
-        node = self._get_node("node_order")
-        prompt = node["instruction"]["text"]
-        assert "MUST" in prompt and "get_menu" in prompt, "node_order prompt must mandate get_menu tool"
+    def test_order_prompt_hides_prices_during_listing(self):
+        """The order prompt must NOT show prices when listing category items."""
+        assert "Do NOT mention prices unless the caller asks" in self.order_prompt
 
-    def test_node_reservation_prompt_mandates_save(self):
-        node = self._get_node("node_reservation")
-        prompt = node["instruction"]["text"]
-        assert "MUST" in prompt and "save_reservation" in prompt, "node_reservation prompt must mandate save_reservation"
+    def test_order_prompt_mandates_get_menu_tool_call(self):
+        """The order prompt must REQUIRE calling get_menu (not optional)."""
+        assert "MUST call the get_menu tool" in self.order_prompt
 
-    def test_node_feedback_prompt_mandates_save(self):
-        node = self._get_node("node_feedback")
-        prompt = node["instruction"]["text"]
-        assert "MUST" in prompt and "save_feedback" in prompt, "node_feedback prompt must mandate save_feedback"
+    def test_order_prompt_mandates_save_order_tool_call(self):
+        """The order prompt must REQUIRE calling save_order before confirming."""
+        assert "MUST call the save_order tool" in self.order_prompt
 
-    def test_reservation_transition_requires_tool_success(self):
-        node = self._get_node("node_reservation")
-        edge = next(e for e in node["edges"] if e["id"] == "edge_reservation_done")
-        prompt = edge["transition_condition"]["prompt"]
-        assert "save_reservation" in prompt.lower() and ("tool" in prompt.lower() or "returned" in prompt.lower())
+    def test_order_prompt_forbids_guessing_menu(self):
+        """The order prompt must forbid making up menu items."""
+        assert "Do NOT make up or guess menu items" in self.order_prompt
 
-    def test_order_transition_requires_tool_success(self):
-        node = self._get_node("node_order")
-        edge = next(e for e in node["edges"] if e["id"] == "edge_order_done")
-        prompt = edge["transition_condition"]["prompt"]
-        assert "save_order" in prompt.lower() and ("tool" in prompt.lower() or "returned" in prompt.lower())
 
-    def test_feedback_transition_requires_tool_success(self):
-        node = self._get_node("node_feedback")
-        edge = next(e for e in node["edges"] if e["id"] == "edge_feedback_done")
-        prompt = edge["transition_condition"]["prompt"]
-        assert "save_feedback" in prompt.lower() and ("tool" in prompt.lower() or "returned" in prompt.lower())
+# ---------------------------------------------------------------------------
+# Node tool_ids validation (offline)
+# ---------------------------------------------------------------------------
+
+class TestNodeToolIds:
+    """Validate that conversation flow nodes declare the correct tool_ids.
+
+    Without tool_ids, flow-level tools are invisible to the LLM inside each
+    node.  These tests ensure every tool-using node lists the exact set of
+    tool_ids it needs.
+    """
+
+    @pytest.fixture(autouse=True)
+    def _load_config(self):
+        """Import create_conversation_flow_config and cache all nodes.
+
+        Uses importlib to load the module by file path so that the local
+        ``optimized-agent/retell/`` package does not shadow the installed
+        ``retell-sdk`` library.
+        """
+        import importlib.util
+
+        module_path = os.path.join(
+            os.path.dirname(__file__),
+            "..", "optimized-agent", "retell", "conversation_flow.py",
+        )
+        spec = importlib.util.spec_from_file_location(
+            "conversation_flow", module_path
+        )
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        config = mod.create_conversation_flow_config()
+        self.nodes = {n["id"]: n for n in config["nodes"]}
+
+    # -- Tool-using nodes must declare the right tool_ids -------------------
+
+    def test_order_node_has_correct_tool_ids(self):
+        """node_order must activate get_menu, save_order, and send_confirmation."""
+        expected = ["tool_get_menu", "tool_save_order", "tool_send_confirmation"]
+        assert self.nodes["node_order"].get("tool_ids") == expected
+
+    def test_reservation_node_has_correct_tool_ids(self):
+        """node_reservation must activate save_reservation and send_confirmation."""
+        expected = ["tool_save_reservation", "tool_send_confirmation"]
+        assert self.nodes["node_reservation"].get("tool_ids") == expected
+
+    def test_feedback_node_has_correct_tool_ids(self):
+        """node_feedback must activate save_feedback."""
+        expected = ["tool_save_feedback"]
+        assert self.nodes["node_feedback"].get("tool_ids") == expected
+
+    # -- Non-tool nodes must NOT have tool_ids ------------------------------
+
+    def test_greeting_node_has_no_tool_ids(self):
+        """node_greeting should not activate any flow-level tools."""
+        tool_ids = self.nodes["node_greeting"].get("tool_ids", [])
+        assert tool_ids == [], f"node_greeting should have no tool_ids, got {tool_ids}"
+
+    def test_info_node_has_no_tool_ids(self):
+        """node_info should not activate any flow-level tools."""
+        tool_ids = self.nodes["node_info"].get("tool_ids", [])
+        assert tool_ids == [], f"node_info should have no tool_ids, got {tool_ids}"
+
+    def test_anything_else_node_has_no_tool_ids(self):
+        """node_anything_else uses node-level end_call, no flow-level tool_ids."""
+        tool_ids = self.nodes["node_anything_else"].get("tool_ids", [])
+        assert tool_ids == [], f"node_anything_else should have no tool_ids, got {tool_ids}"

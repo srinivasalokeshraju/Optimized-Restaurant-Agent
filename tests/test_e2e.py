@@ -274,3 +274,54 @@ class TestOptimizedAgentStructure:
         import ast
         with open(os.path.join(self.BASE_DIR, "health_check.py")) as f:
             ast.parse(f.read())
+
+
+# ---------------------------------------------------------------------------
+# Order prompt behavior validation (offline)
+# ---------------------------------------------------------------------------
+
+class TestOrderPromptBehavior:
+    """Validate category-first ordering prompt in the conversation flow config."""
+
+    @pytest.fixture(autouse=True)
+    def _load_config(self):
+        """Import create_conversation_flow_config and cache the order node prompt.
+
+        Uses importlib to load the module by file path so that the local
+        ``optimized-agent/retell/`` package does not shadow the installed
+        ``retell-sdk`` library.
+        """
+        import importlib.util
+
+        module_path = os.path.join(
+            os.path.dirname(__file__),
+            "..", "optimized-agent", "retell", "conversation_flow.py",
+        )
+        spec = importlib.util.spec_from_file_location(
+            "conversation_flow", module_path
+        )
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        config = mod.create_conversation_flow_config()
+        order_node = next(
+            n for n in config["nodes"] if n["id"] == "node_order"
+        )
+        self.order_prompt = order_node["instruction"]["text"]
+
+    def test_order_prompt_does_not_read_menu(self):
+        """The order prompt must NOT instruct the agent to read the full menu."""
+        assert "Read the menu" not in self.order_prompt
+
+    def test_order_prompt_asks_what_to_order(self):
+        """The order prompt must ask the caller what they want to order."""
+        assert "What would you like to order" in self.order_prompt
+
+    def test_order_prompt_lists_only_category_names(self):
+        """The order prompt must instruct listing ONLY category names."""
+        assert "list ONLY the category names" in self.order_prompt
+
+    def test_order_prompt_fetches_menu_but_does_not_read_aloud(self):
+        """The order prompt must fetch the menu but NOT read it aloud."""
+        assert "get_menu" in self.order_prompt
+        assert "Do NOT read the menu aloud" in self.order_prompt

@@ -25,7 +25,6 @@ def create_conversation_flow_config():
     return {
         "model_choice": {"type": "cascading", "model": "gpt-4.1"},
         "model_temperature": 0.7,
-        "tool_call_strict_mode": True,
         "start_speaker": "agent",
         "global_prompt": f"""You are the friendly phone assistant for {RESTAURANT}.
 You help callers with three things:

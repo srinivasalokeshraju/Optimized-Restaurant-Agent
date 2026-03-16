@@ -15,12 +15,18 @@ WEBHOOK_KEY = os.getenv("WEBHOOK_API_KEY", "")
 RESTAURANT = os.getenv("RESTAURANT_NAME", "The Golden Fork")
 
 
-def create_conversation_flow():
-    flow = client.conversation_flow.create(
-        model_choice={"type": "cascading", "model": "gpt-4.1"},
-        model_temperature=0.7,
-        start_speaker="agent",
-        global_prompt=f"""You are the friendly phone assistant for {RESTAURANT}.
+def create_conversation_flow_config():
+    """Return the conversation flow configuration dict without calling the Retell API.
+
+    This is the single source of truth for the flow structure (model, prompts,
+    tools, nodes).  It can be imported in tests to validate prompt content
+    without needing a live Retell connection.
+    """
+    return {
+        "model_choice": {"type": "cascading", "model": "gpt-4.1"},
+        "model_temperature": 0.7,
+        "start_speaker": "agent",
+        "global_prompt": f"""You are the friendly phone assistant for {RESTAURANT}.
 You help callers with three things:
 1. Making reservations
 2. Placing pickup orders from our menu
@@ -42,7 +48,7 @@ Phone number handling:
 
 Payment: All orders are pay-on-pickup. Do not collect payment info.
 """,
-        tools=[
+        "tools": [
             {
                 "type": "custom",
                 "tool_id": "tool_get_menu",
@@ -141,7 +147,7 @@ Payment: All orders are pay-on-pickup. Do not collect payment info.
                 },
             },
         ],
-        nodes=[
+        "nodes": [
             {
                 "id": "node_greeting",
                 "type": "conversation",
@@ -338,8 +344,13 @@ Call save_feedback with their feedback text and phone number (from call metadata
                 ],
             },
         ],
-        start_node_id="node_greeting",
-    )
+        "start_node_id": "node_greeting",
+    }
+
+
+def create_conversation_flow():
+    config = create_conversation_flow_config()
+    flow = client.conversation_flow.create(**config)
 
     print(f"Conversation Flow created!")
     print(f"  ID: {flow.conversation_flow_id}")

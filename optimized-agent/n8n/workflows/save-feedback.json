@@ -23,7 +23,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const input = $input.first().json.body;\nconst feedbackId = 'FB-' + String(Math.floor(10000 + Math.random() * 90000));\nconst now = new Date().toISOString();\n\nreturn [{\n  json: {\n    success: true,\n    feedback_id: feedbackId\n  }\n}];"
+        "jsCode": "const body = $input.first().json.body;\nconst input = body.args || body;\nconst feedbackId = 'FB-' + String(Math.floor(10000 + Math.random() * 90000));\nconst now = new Date().toISOString();\n\nreturn [{\n  json: {\n    success: true,\n    feedback_id: feedbackId\n  }\n}];"
       },
       "name": "Process Feedback",
       "type": "n8n-nodes-base.code",

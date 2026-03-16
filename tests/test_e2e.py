@@ -325,3 +325,7 @@ class TestOrderPromptBehavior:
         """The order prompt must fetch the menu but NOT read it aloud."""
         assert "get_menu" in self.order_prompt
         assert "Do NOT read the menu aloud" in self.order_prompt
+
+    def test_order_prompt_hides_prices_during_listing(self):
+        """The order prompt must NOT show prices when listing category items."""
+        assert "Do NOT mention prices unless the caller asks" in self.order_prompt
